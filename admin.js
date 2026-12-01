@@ -11,6 +11,7 @@ import { customerPicker } from "./customer-picker.js";
 import { matchesName, nameKey } from "./name-search.js";
 import "./booking-time.js";
 import { parseCommand, freeTimes, describeDay, findNamed, findCustomers, sameName, similarCustomers, similarNames, HELP_GROUPS, METHOD_LABEL } from "./staff-assistant.js";
+import { createImprovementInbox, assistantOperation } from "./staff-improvement-inbox.js";
 
 const CFG = window.CRYO_SUPABASE || {};
 const $ = (id) => document.getElementById(id);
@@ -60,6 +61,7 @@ const ADMIN_ONLY_NAV = [
 
 let sb = null;
 let me = null; // { id, email, full_name, role }
+let improvementInbox=null;
 let cache = {
   bookings: [], messages: [], services: [], packages: [], users: [], months: [],
   sales: [], expenses: [], staff: [], customers: [], attendance: [], workdays: [], dailyStatus: [], inventory: [],
@@ -188,6 +190,7 @@ async function route() {
 
   if (!session) {
     me = null;
+    void improvementInbox?.refresh();
     show($("authGate"));
     show($("denyGate"), false);
     show($("shell"), false);
@@ -258,6 +261,7 @@ async function route() {
   }
 
   await loadAll();
+  void improvementInbox?.refresh();
   setupBookingRealtime();
   setupAttendanceRealtime();
 }
@@ -4539,6 +4543,7 @@ const asstRemember = (customer) => { if (customer?.full_name) asstLast = { custo
 const asstRecall = () => (asstLast && Date.now() - asstLast.at < ASST_MEMORY_MS ? asstLast.customer : null);
 /* requests that are about one customer and can borrow the one in hand */
 const ASST_ABOUT_CUSTOMER = new Set(["book", "package", "balance", "pay", "cancel", "confirm", "done", "delete", "move", "provider"]);
+let asstCurrentOperation='unknown';
 
 const asstServices = () => listedServices().filter((service) => service.active);
 const asstDay = (row) => row.booked_date || String(row.starts_at || "").slice(0, 10);
@@ -4625,13 +4630,14 @@ function asstAsk(line, text, actions = []) {
 
 /* the confirmation every write goes through */
 function asstConfirm(question, card, label, work) {
+  const operation=asstCurrentOperation;
   asstSay(question, {
     card,
     actions: [{
       label, primary: true,
       run: async () => {
         try { await work(); }
-        catch (error) { asstBad("Хадгалж чадсангүй: " + (error?.message || error)); }
+        catch (error) { asstBad("Хадгалж чадсангүй: " + (error?.message || error));void improvementInbox?.report('save_failed',operation); }
       },
     }, asstCancel()],
   });
@@ -4673,6 +4679,7 @@ function asstHandle(text) {
   }
 
   const parsed = parseCommand(line, asstCtx());
+  asstCurrentOperation=assistantOperation(parsed.intent);
 
   /* A reply to a question — "14:30", a phone number, a name — carries no
      request of its own: it fills in the booking already being put together. */
@@ -4725,9 +4732,10 @@ function asstHandle(text) {
     gift: asstGift, package: asstPackage, team: asstTeam, open: asstOpenPage, help: () => asstHelp(),
   };
   const handler = handlers[parsed.intent];
-  if (!handler) return void asstHelp("Ойлгосонгүй. Ингэж бичээд үзээрэй:");
-  try { Promise.resolve(handler(parsed, line)).catch((error) => asstBad("Алдаа гарлаа: " + (error?.message || error))); }
-  catch (error) { asstBad("Алдаа гарлаа: " + (error?.message || error)); }
+  if (!handler) {asstHelp("Ойлгосонгүй. Ингэж бичээд үзээрэй:");void improvementInbox?.report('unsupported','unknown');return;}
+  const operation=asstCurrentOperation;
+  try { Promise.resolve(handler(parsed, line)).catch((error) => {asstBad("Алдаа гарлаа: " + (error?.message || error));void improvementInbox?.report('save_failed',operation);}); }
+  catch (error) { asstBad("Алдаа гарлаа: " + (error?.message || error));void improvementInbox?.report('save_failed',operation); }
 }
 
 /* ── booking: ask for whatever is missing, check the slot, then confirm ── */
@@ -4885,6 +4893,7 @@ async function asstSaveBooking({ name, phone, service, day, time, known, kind })
     asstSay(`Бүртгэлээ: ${name} · ${service.name} · ${day} ${time}`, { tone: "ok" });
   } catch (error) {
     asstBad(error.code === "23P01" ? "Энэ цагийг яг одоо өөр хүн авчихлаа. Захиалга хадгалагдаагүй — өөр цаг сонгоно уу." : "Хадгалж чадсангүй: " + error.message);
+    if(error.code!=="23P01")void improvementInbox?.report('save_failed','booking');
     const refreshed = await fetchAll(() => sb.from("bookings").select("*").order("id"));
     if (!refreshed.error) { cache.bookings = refreshed.data || []; renderBookings(); }
   }
@@ -5271,6 +5280,9 @@ function asstFind(parsed) {
     /* a name with a number that is not on file is one tap away from being a customer */
     const offer = parsed.name && parsed.phone ? [asstType("Шинээр бүртгэх", `шинэ үйлчлүүлэгч ${parsed.name} ${parsed.phone}`)] : [];
     const similar = parsed.name ? similarCustomers(parsed.name, cache.customers, 6) : [];
+    // Free-form text falls back to a name search. If that also fails, report
+    // an unresolved request (not a diagnosed product defect), without its text.
+    if (!parsed.explicit && !parsed.phone && !similar.length) void improvementInbox?.report('unsupported','unknown');
     return void asstSay(`«${asked}» — үйлчлүүлэгч олдсонгүй.${similar.length ? " Ойролцоо нэрс:" : ""}`, {
       actions: [...similar.map((customer) => asstType(asstCustomerLine(customer), customer.phone || customer.full_name)), ...offer],
     });
@@ -5855,6 +5867,7 @@ function asstOpenPage(parsed) {
 }
 
 function wireAssistant() {
+  improvementInbox=createImprovementInbox({getClient:()=>sb,getContext:()=>({userId:me?.id,staffId:bookingEmployee()?.id||null,admin:isAdminUser()}),openView:()=>switchView('staffRequests')});
   const panel = $("asstPanel"), opener = $("asstOpen");
   if (!panel || !opener) return;
   let greeted = false;
@@ -5863,7 +5876,7 @@ function wireAssistant() {
     opener.hidden = open;
     opener.setAttribute("aria-expanded", String(open));
     if (open) {
-      if (!greeted) { greeted = true; asstHelp("Сайн байна уу. Хийх зүйлээ бичээрэй — ажилтны хийдэг бүх зүйлийг би бүртгэж чадна:"); }
+      if (!greeted) { greeted = true; asstHelp("Сайн байна уу. Дараах ажлуудад тусалж чадна. Шийдэж чадахгүй зүйл гарвал админд хүсэлт дамжуулна:"); }
       $("asstInput").focus();
     }
   };

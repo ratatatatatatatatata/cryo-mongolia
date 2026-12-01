@@ -3,6 +3,7 @@
   "buildCommand": "node scripts/build-config.mjs && node scripts/build-public.mjs",
   "outputDirectory": "_site",
   "framework": null,
+  "git": { "deploymentEnabled": { "release/cryo-ready-20261201": false } },
   "cleanUrls": true,
   "headers": [
     {

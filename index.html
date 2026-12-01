@@ -547,11 +547,20 @@ async function handleContact(e){
              service:val('select'),message:val('textarea')};
   const btn=f.querySelector('button[type=submit]');
   if(btn)btn.disabled=true;
-  const res=await (window.cryoData?window.cryoData.saveMessage(row):Promise.resolve({skipped:true}));
-  if(btn)btn.disabled=false;
-  if(res&&res.error){showToast('Илгээхэд алдаа гарлаа. Утсаар холбогдоно уу.');return;}
-  showToast('Таны хүсэлт амжилттай илгээгдлээ! Бид тантай удахгүй холбогдоно.');
-  f.reset();
+  try {
+    const res=await window.cryoData?.saveMessage?.(row);
+    // Supabase insert returns one of these HTTP statuses only on acceptance.
+    if(!res || res.skipped || res.error || ![200,201,204].includes(res.status)) {
+      showToast('Хүсэлтийг бүртгэж чадсангүй. 7570 7080 дугаараар холбогдоно уу.');
+      return;
+    }
+    showToast('Таны хүсэлт амжилттай илгээгдлээ! Бид тантай удахгүй холбогдоно.');
+    f.reset();
+  } catch {
+    showToast('Хүсэлтийг бүртгэж чадсангүй. 7570 7080 дугаараар холбогдоно уу.');
+  } finally {
+    if(btn)btn.disabled=false;
+  }
 }
 </script>
 <script src="anatomy-viewer.js"></script>
