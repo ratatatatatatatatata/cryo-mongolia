@@ -435,3 +435,16 @@ tr.review td{background:rgba(255,180,80,.05)}
 .asst-form .ctl{flex:1;min-width:0}
 @media(max-width:600px){.asst-launcher{right:12px;bottom:calc(64px + env(safe-area-inset-bottom,0px));padding:11px 15px}.asst-panel{right:12px;left:12px;width:auto;bottom:calc(12px + env(safe-area-inset-bottom,0px));height:min(560px,calc(100dvh - 24px))}}
 @media print{.asst-launcher,.asst-panel{display:none!important}}
+
+/* Today desk: keep the existing scheduling and correction workspace below it. */
+.today-search{max-width:29rem}
+.today-visit{border-top:1px solid var(--border,#ccd7df);padding:.75rem 0;display:flex;justify-content:space-between;align-items:start;gap:.7rem;flex-wrap:wrap}
+.today-visit-body{flex:1 1 17rem;min-width:0}.today-visit-actions{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+.today-visit details{margin:.45rem 0}.today-visit summary{cursor:pointer;font-weight:700}
+.today-visit-body > .page-sub{display:block}
+.today-visit button,.today-visit select{min-height:44px}
+.today-warning{font-weight:650;color:var(--text,#065d6e);margin-top:.25rem}
+
+.today-tender{display:flex;gap:.5rem;align-items:end;flex-wrap:wrap;margin:.5rem 0}.today-tender label{flex:1 1 8rem}.today-tender input{display:block;width:100%} #todayMoney,#todayClose{margin-top:.75rem}
+
+#todayOps{margin-top:.75rem} #todayOps details{margin:.55rem 0}.ops-zone h4{margin:.45rem 0}.ops-zone form{display:flex;gap:.4rem;flex-wrap:wrap}.ops-zone .today-visit{align-items:center}

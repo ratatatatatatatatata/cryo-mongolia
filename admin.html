@@ -238,7 +238,11 @@
       <div class="page-head">
         <div>
           <div class="page-title" id="repTitle">Тайлан</div>
-          <div class="page-sub" id="repRange">—</div>
+          <div class="page-sub" id="repRange">—</div><div id="repTodayMoneyRange" hidden>
+            <p id="repTodayMoneyOutput" role="status"></p>
+            <button class="btn-sm ghost" id="repTodayMoneyCsv" type="button" disabled>Шинэ мөнгөн бүртгэлийн CSV</button>
+            <button class="btn-sm ghost" id="repCombinedMoneyCsv" type="button" hidden disabled>Нэгдсэн мөнгөн тайлан CSV</button>
+          </div>
         </div>
         <div style="display:flex;gap:9px;flex-wrap:wrap;">
           <button class="btn-sm primary" id="repSales">+ Борлуулалт бүртгэх</button>
@@ -670,6 +674,48 @@
           <button class="chip-btn" data-status="cancelled">Цуцалсан</button>
         </div>
       </div>
+      <section class="panel" id="todayDesk" aria-labelledby="todayDeskTitle">
+        <div class="panel-title" id="todayDeskTitle">Өнөөдөр</div>
+        <p class="page-sub">Үйлчлүүлэгчээ олоод, үйлчилгээг дуусгах эсвэл төлбөр бүртгээрэй.</p>
+        <div class="field today-search"><label for="todaySearch">Нэр, утас эсвэл захиалгын дугаар</label><input class="ctl" id="todaySearch" autocomplete="off" type="search"></div>
+        <p class="page-sub" id="todayFeedback" role="status" aria-live="polite"></p>
+        <label id="todayIntakeActorField" hidden>Хүлээн авах ажилтан <select id="todayIntakeActor" class="ctl sm"></select></label>
+        <button id="todayWalkIn" type="button" class="btn-sm ghost">Шууд ирсэн хүнийг бүртгэх</button>
+        <div id="todayList"></div>
+        <details id="todayClose" hidden><summary>Өдрийн мөнгөн бүртгэл</summary>
+          <p id="todayCash"></p><p class="page-sub" id="todayNonCash"></p><p class="page-sub" id="todayReceivableClose"></p>
+        </details>
+        <details id="todayMoney" hidden><summary>Авлага, төлөлт, буцаалт</summary>
+          <div class="field today-search"><label for="todayMoneySearch">Нэр эсвэл захиалгын дугаар</label><input class="ctl" id="todayMoneySearch" type="search"></div>
+          <button type="button" class="btn-sm ghost" id="todayMoneyRefresh">Шинэчлэх</button>
+          <p class="page-sub" id="todayMoneyStatus" role="status"></p>
+          <div id="todayMoneyList"></div>
+        </details>
+        <details id="todayOps" hidden>
+          <summary>Ээлжийн ажил · Цэвэрлэгээ, сав, материал</summary>
+          <div class="today-tender">
+            <label id="cryoOpsActorField">Бүртгэх ажилтан <select id="cryoOpsActor" class="ctl"><option value="">Ажилтан сонгох</option></select></label>
+            <label id="cryoOpsDateField">Бүртгэлийн өдөр <input id="cryoOpsDate" class="ctl" type="date"></label>
+            <button id="cryoOpsRefresh" class="btn-sm ghost" type="button">Шинэчлэх</button>
+          </div>
+          <p id="cryoOpsStatus" role="status" class="page-sub"></p>
+          <details><summary>Цэвэрлэгээний жагсаалт · <span id="cryoOpsCount">—</span></summary><div id="cryoOpsChecklist"></div></details>
+          <details>
+            <summary>Сав, дагалдах материал бүртгэх</summary>
+            <form id="cryoOpsEntry">
+              <label for="cryoOpsKind">Бичлэгийн төрөл</label>
+              <select id="cryoOpsKind" class="ctl">
+                <option value="nitrogen">Азотын бүртгэл</option><option value="oxygen_in">Хүчилтөрөгчийн сав ирсэн</option>
+                <option value="oxygen_out">Хүчилтөрөгчийн сав буцаасан</option><option value="supplies">Дагалдах материал</option>
+              </select>
+              <div id="cryoOpsFields" class="today-tender"></div>
+              <p class="page-sub">Энэ нь бүртгэл. Үйлчилгээний тоогоор литр, материал автоматаар хасахгүй.</p>
+              <button id="cryoOpsSave" class="btn-sm primary" type="submit">Хадгалах</button>
+            </form>
+          </details>
+          <details><summary>Хадгалсан бичлэг, асуудлын түүх</summary><div id="cryoOpsLog"></div></details>
+        </details>
+      </section>
       <div class="panel">
         <div class="panel-title">Төхөөрөмж сонгох</div>
         <div class="booking-device-tabs" id="bkDeviceTabs"></div>
@@ -686,10 +732,10 @@
         <div class="panel-head"><div class="panel-title" id="bkNewTitle">Сул цагт захиалга бүртгэх</div></div>
         <div class="booking-device-tabs" id="bkSelectedTimes"></div>
         <div class="form-grid">
-          <div class="field"><label for="bkNewRecipient">Хэнд захиалах вэ?</label><select class="ctl" id="bkNewRecipient"><option value="person">Нэг үйлчлүүлэгч</option><option value="team">Спортын баг</option></select></div>
+          <div class="field"><label for="bkNewRecipient">Хэнд захиалах вэ?</label><select class="ctl" id="bkNewRecipient"><option value="person">Нэг үйлчлүүлэгч</option><option value="team">Спортын баг</option><option value="walk_in">Утасгүй шууд ирсэн хүн</option></select></div>
           <div class="field" id="bkNewTeamField" hidden><label for="bkNewTeam">Спортын баг *</label><select class="ctl" id="bkNewTeam"><option value="">Багаа сонгоно уу</option></select></div>
           <div class="field"><label for="bkNewName">Үйлчлүүлэгчийн нэр *</label><input class="ctl" id="bkNewName" maxlength="200" autocomplete="off"></div>
-          <div class="field"><label for="bkNewPhone">Утас *</label><input class="ctl" id="bkNewPhone" type="tel" maxlength="30"></div>
+          <div class="field" id="bkNewPhoneField"><label for="bkNewPhone">Утас *</label><input class="ctl" id="bkNewPhone" type="tel" maxlength="30"></div>
           <div class="field"><label for="bkNewKind">Захиалгын төрөл</label><select class="ctl" id="bkNewKind"><option value="standard">Энгийн үйлчилгээ</option><option value="package">Багцын эрхээр</option></select></div>
           <div class="field"><label for="bkNewNote">Тэмдэглэл</label><input class="ctl" id="bkNewNote" maxlength="1000"></div>
         </div>

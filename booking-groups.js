@@ -4,7 +4,7 @@ const digits=value=>String(value||'').replace(/\D/g,'').replace(/^976(?=\d{8}$)/
 // One row per customer (same name and phone; teams by team) per day — people who merely share a phone stay separate: slots booked in separate actions (or online) still check out together.
 export function bookingGroups(rows){
  const groups=new Map();
- for(const row of rows){const k=JSON.stringify([row.booked_date||String(row.starts_at||'').slice(0,10)||`single:${row.id}`,row.team_id?`team:${row.team_id}`:`${key(row.customer_name)}|${digits(row.phone)}`]);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(row);}
+ for(const row of rows){const phone=digits(row.phone),k=JSON.stringify([row.booked_date||String(row.starts_at||'').slice(0,10)||`single:${row.id}`,row.team_id?`team:${row.team_id}`:(/^\d{8}$/.test(phone)?`${key(row.customer_name)}|${digits(row.phone)}`:'exact:'+((row.booking_group&&key(row.customer_name)+'|'+row.booking_group)||'one:'+row.id))]);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(row);}
  return [...groups.values()].map(group=>group.sort((a,b)=>String(a.starts_at||'').localeCompare(String(b.starts_at||''))||a.id-b.id));
 }
 export function bookingUsage(rows,services){

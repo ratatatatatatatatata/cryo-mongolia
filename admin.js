@@ -87,6 +87,7 @@ window.addEventListener("cryo:sale-saved", ({ detail: sale }) => {
   cache.sales = [sale, ...cache.sales.filter(item => item.id !== sale.id)];
   renderReports();
   renderLedger();
+  renderTodayDesk();
 });
 
 /* ── tiny DOM helpers ─────────────────────────────────────────── */
@@ -383,6 +384,7 @@ function wireNav() {
         s.classList.toggle("on", s.dataset.panel === v);
       });
       syncSharedStaffPickerVisibility(v);
+      if(v==="reports")void loadTodayMoneyReport();
     });
   });
 }
@@ -391,6 +393,7 @@ function switchView(view) {
   document.querySelectorAll(".nav-item[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === (view === "ledger" ? "reports" : view)));
   document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.dataset.panel === view));
   syncSharedStaffPickerVisibility(view);
+  if(view==="reports")void loadTodayMoneyReport();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -929,7 +932,499 @@ function renderOverviewStaff(salesRows, attendanceRows) {
 /* ══════════════════════════════════════════════════════════════
    BOOKINGS
    ══════════════════════════════════════════════════════════════ */
+const todayFinanceEnabled = () => window.CRYO_ENABLE_VISIT_MONEY === true;
+const todayMoneyPending = new Map();
+async function todayMoneyRequest(body){
+  const subject=body.receivable_id ?? body.collection_id ?? body.booking_id ?? body.booking_ids?.join(',');
+  const key=['cryoMoney',me?.id||'signedin',body.staff_id||'admin',body.action,subject].join('.');
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(body)));
+  const fingerprint=Array.from(new Uint8Array(bytes)).map(b=>b.toString(16).padStart(2,'0')).join('');
+  let pending=todayMoneyPending.get(key);
+  try{pending ||= JSON.parse(sessionStorage.getItem(key)||'null');}catch{}
+  if(pending && pending.fingerprint!==fingerprint)throw Error('Өмнөх төлөлт баталгаажаагүй. Давхар бүртгэхгүйн тулд өмнөх дүнгээр дахин шалгана уу.');
+  pending ||= {id:crypto.randomUUID(),fingerprint};
+  todayMoneyPending.set(key,pending);
+  try{sessionStorage.setItem(key,JSON.stringify(pending));}catch{}
+  const clear=()=>{todayMoneyPending.delete(key);try{sessionStorage.removeItem(key);}catch{}};
+  const {action,...fields}=body;
+  const grouped=action==='group';
+  const result=await sb.rpc(grouped?'cryo_receivable_group':'cryo_receivable_event',{p_event:{...fields,...(grouped?{}:{action}),request_id:pending.id}});
+  if(!result.error||/^[A-Z0-9]{5}$/.test(result.error.code||''))clear();
+  if(!result.error)todayReportCache=null;
+  if(result.error)throw result.error;
+  return result.data;
+}
+let todayClaims=new Map();
+let todayClaimsActor=null;
+let todayMoneySequence=0;
+function renderTodayMoney(){
+  const panel=$("todayMoney"), list=$("todayMoneyList"), hint=$("todayMoneyStatus");
+  if(!panel||!list||!hint)return;
+  const actor=bookingEmployee();
+  const scope=actor?.id??(isAdminUser()?'admin':null);
+  if(todayClaimsActor!==scope){todayClaims=new Map(); list.replaceChildren(); ++todayMoneySequence;}
+  if(scope===null){hint.textContent='Авлага харахын тулд бүртгэх ажилтнаа сонгоно уу.';return;}
+  const load=async()=>{
+    const seq=++todayMoneySequence;
+    hint.textContent='Авлага, төлөлт шалгаж байна…';
+    const {data,error}=await sb.rpc('cryo_receivable_list',{p_staff_id:actor?.id||null,p_limit:100});
+    if(seq!==todayMoneySequence)return;
+    if(error){hint.textContent='Авлага уншиж чадсангүй. '+(error.message||'');return;}
+    const claims=Array.isArray(data)?data:[];
+    todayClaims=new Map(claims.map(x=>[Number(x.booking_id),x]));
+    todayClaimsActor=scope;
+    draw(claims);
+    renderBookings();
+  };
+  const E=(tag,value,cls)=>{const e=document.createElement(tag);e.textContent=value;if(cls)e.className=cls;return e;};
+  const input=(label,type='number')=>{
+    const field=E('label',label+' '), control=document.createElement('input');
+    control.type=type;control.className='ctl';
+    if(type==='number'){control.min='0';control.step='1';control.value='0';control.inputMode='numeric';}
+    field.append(control);return [field,control];
+  };
+  const tenderForm=(label,base,limit)=>{
+    const detail=document.createElement('details');detail.append(E('summary',label));
+    const form=document.createElement('form'), fields={};form.className='today-tender';
+    for(const [key,word] of [['cash','Бэлэн ₮'],['khan','Хаан ₮'],['golomt','Голомт ₮']]){
+      const [f,c]=input(word);if(limit){c.max=String(limit[key]);c.disabled=limit[key]===0;}
+      form.append(f);fields[key]=c;
+    }
+    let reason=null;
+    if(base.action==='refund'){const [f,c]=input('Буцаалтын шалтгаан','text');reason=c;c.maxLength=200;c.required=true;form.append(f);}
+    const save=E('button','Баталгаажуулах','btn-sm primary');save.type='submit';form.append(save);
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      const values=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,Number(v.value)]));
+      if(Object.values(values).some(v=>!Number.isSafeInteger(v)||v<0)||Object.values(values).reduce((a,b)=>a+b,0)<=0){hint.textContent='Дор хаяж нэг сувгаар бүхэл дүн оруулна уу.';return;}
+      const body={...base,...values,staff_id:actor?.id||null,...(reason?{reason:reason.value.trim()}:{})};
+      save.disabled=true;
+      try{
+        await todayMoneyRequest(body);
+        await load();
+        hint.textContent=base.action==='refund'?'Буцаалтыг анхны төлбөртэй холбож бүртгэлээ. Үйлчилгээ өөрчлөгдөөгүй.':'Төлөлт бүртгэгдлээ. Үйлчилгээ дахин нэмэгдээгүй.';
+      }catch(error){hint.textContent=error.message||'Хадгалж чадсангүй.';save.disabled=false;}
+    };
+    detail.append(form);return detail;
+  };
+  const draw=claims=>{
+    list.replaceChildren();
+    if(!claims.length){hint.textContent='Шинэ авлага, түүнтэй холбоотой төлөлт алга.';return;}
+    hint.textContent='Сүүлийн бүртгэлүүд. Хуучин нэхэмжлэлийг автоматаар аваагүй.';
+    const term=$("todayMoneySearch")?.value?.trim()||'';
+    for(const x of claims){
+      if(term&&!matchesName(x.customer_label,term)&&!matchesName(x.payer_label||'',term)&&!String(x.booking_ref||'').toLowerCase().includes(term.toLowerCase()))continue;
+      const row=E('article','','today-visit');
+      const body=E('div','','today-visit-body');
+      body.append(E('strong',x.customer_label||'Үйлчлүүлэгч'),E('p',x.opened_on+' · '+(x.booking_ref||'')+' · Үлдэгдэл '+money(x.open_amount),'page-sub'));
+      if(x.payer_type==='organization')body.append(E('p','Төлөгч байгууллага: '+x.payer_label+(x.invoice_ref?' · Нэхэмжлэх № '+x.invoice_ref:''),'page-sub'));
+
+      if(Number(x.open_amount)>0)body.append(tenderForm('Авлага төлөлт бүртгэх',{action:'collect',receivable_id:x.receivable_id}));
+      if(isAdminUser())for(const c of x.collections||[]){
+        const limit={cash:Number(c.refundable_cash),khan:Number(c.refundable_khan),golomt:Number(c.refundable_golomt)};
+        if(Object.values(limit).some(v=>v>0))body.append(tenderForm('Төлөлтийн буцаалт · '+c.event_date+' · '+money(Number(c.cash)+Number(c.khan)+Number(c.golomt)),{action:'refund',collection_id:c.collection_id},limit));
+      }
+      row.append(body);list.append(row);
+    }
+    if(!list.children.length)hint.textContent='Хайлтад тохирох авлага алга.';
+  };
+  $("todayMoneyRefresh").onclick=load;
+  $("todayMoneySearch").oninput=()=>draw([...todayClaims.values()]);
+  panel.ontoggle=()=>{if(panel.open)load();};
+  if(panel.open&&todayClaimsActor!==scope)load();
+}
+
+let cryoOpsSeq=0;
+const cryoOpsInFlight=new Map();
+const cryoOpsFields={
+ nitrogen:[['cylinders','Савны тоо','count',1],['liters','Литр','decimal',1],['fill','Дүүргэлт','text'],['pressure_reading','Даралтын уншилт, нэгж','text'],['ended_at','Дууссан өдөр, цаг','datetime-local'],['people_total','Үйлчлүүлсэн хүний тоо','count'],['note','Тэмдэглэл','text']],
+ oxygen_in:[['cylinders','Ирсэн савны тоо','count',1],['liters','Литр','decimal'],['reference','Савны дугаар / тэмдэглэгээ','text'],['cart','Тэргэнцэр','text'],['note','Тэмдэглэл','text']],
+ oxygen_out:[['cylinders','Буцаасан савны тоо','count',1],['liters','Литр','decimal'],['reference','Савны дугаар / тэмдэглэгээ','text'],['destination','Хаашаа явуулсан','text',1],['cart','Тэргэнцэр','text'],['note','Тэмдэглэл','text']],
+ supplies:[['reductor','Редуктор','count'],['tube','Гуурс','count'],['pants','Нэг удаагийн өмд','count'],['liner','Нэг удаагийн дэвсгэр','count'],['slippers','Углааш (хос)','count'],['note','Тэмдэглэл','text']]
+};
+const cryoOpsKind={clean_done:'Цэвэрлэгээ хийсэн',clean_issue:'Цэвэрлэгээний асуудал',nitrogen:'Азотын бүртгэл',oxygen_in:'Хүчилтөрөгчийн сав ирсэн',oxygen_out:'Хүчилтөрөгчийн сав буцаасан',supplies:'Дагалдах материал',correction:'Засварын тэмдэглэл'};
+function renderCryoOps(){
+ const host=$("todayOps");if(!host)return;
+ host.hidden=window.CRYO_ENABLE_SHIFT_OPS!==true;
+ if(host.hidden)return;
+ const today=bookingDateToday(), admin=isAdminUser(), person=$("cryoOpsActor"), day=$("cryoOpsDate");
+ const values=cache.staff.filter(s=>s.active);
+ if(admin){
+   const chosen=person.value;
+   person.replaceChildren(new Option('Ажилтан сонгох',''));
+   values.forEach(s=>person.add(new Option(s.name,String(s.id))));
+   person.value=chosen;
+ }
+ $("cryoOpsActorField").hidden=!admin;
+ $("cryoOpsDateField").hidden=!admin;
+ day.value ||= today;day.max=today;
+ if(!admin)day.value=today;
+ const mk=(tag,t,cls)=>{const a=document.createElement(tag);a.textContent=t;if(cls)a.className=cls;return a;};
+ const say=t=>{$("cryoOpsStatus").textContent=t;};
+ const actor=()=>admin?(Number(person.value)||bookingEmployee()?.id||null):(bookingEmployee()?.id||null);
+ const fieldList=$("cryoOpsFields"), action=$("cryoOpsKind");
+ const makeFields=()=>{
+   fieldList.replaceChildren();
+   for(const [key,label,type,required] of cryoOpsFields[action.value]||[]){
+    const parent=mk('label',label+' '), input=document.createElement('input');
+    input.dataset.key=key;input.dataset.type=type;input.type=['count','decimal'].includes(type)?'number':type;
+    input.className='ctl';input.required=!!required;
+    if(input.type==='number'){input.min=required?'0.001':'0';input.step=type==='count'?'1':'0.001';if(required&&type==='count')input.min='1';}
+    else if(type==='text')input.maxLength=300;
+    parent.append(input);fieldList.append(parent);
+   }
+ };
+ const record=async(kind,payload,button)=>{
+   if(day.value!==today){say('Өнөөдрийн огноогоор шинэ бүртгэл хийнэ.');return false;}
+   if(!actor()){say('Бүртгэх ажилтнаа сонгоно уу.');return false;}
+   const body={staff_id:actor(),kind,payload,event_day:today};
+   const slot=[body.staff_id,kind,payload.item||'op'].join(':');
+   const sig=JSON.stringify(body);
+   const prev=cryoOpsInFlight.get(slot);
+   if(prev&&prev.sig!==sig){say('Өмнөх бичлэг баталгаажаагүй. Өмнөх мэдээллээ дахин илгээнэ үү.');return false;}
+   const request=prev?.request||crypto.randomUUID();
+   cryoOpsInFlight.set(slot,{request,sig});button.disabled=true;
+   try{
+    const {data,error}=await sb.rpc('cryo_ops_record',{p:{...body,request_id:request}});
+    if(error){if(/^[A-Z0-9]{5}$/.test(error.code||''))cryoOpsInFlight.delete(slot);throw error;}
+    cryoOpsInFlight.delete(slot);await load();
+    say(data?.repeat?'Өмнө нь бүртгэгдсэн байна. Давхар бүртгээгүй.':'Бүртгэл хадгалагдлаа.');
+    return true;
+   }catch(error){say(error.message||'Хадгалж чадсангүй.');return false;}
+   finally{button.disabled=false;}
+ };
+ const load=async()=>{
+   const token=++cryoOpsSeq,list=$("cryoOpsChecklist"), logs=$("cryoOpsLog");
+   if(!admin&&!actor()){list.replaceChildren();logs.replaceChildren();say('Дээрээс бүртгэх ажилтнаа сонгоно уу.');return;}
+   say('Бүртгэл уншиж байна…');
+   try{
+    const {data,error}=await sb.rpc('cryo_ops_day',{p_day:day.value,p_staff_id:admin?null:actor()});
+    if(token!==cryoOpsSeq)return;
+    if(error)throw error;
+    if(!Array.isArray(data?.template))throw Error('Бүртгэл уншигдсангүй.');
+    list.replaceChildren();logs.replaceChildren();
+    const done=new Map((data.events||[]).filter(e=>e.kind==='clean_done').map(e=>[e.payload.item,e]));
+    const issues=new Set((data.events||[]).filter(e=>e.kind==='clean_issue').map(e=>e.payload.item));
+    const zones=new Map();
+    for(const x of data.template){
+      if(!zones.has(x.area)){
+       const div=mk('section','','ops-zone');div.append(mk('h4',x.area));zones.set(x.area,div);list.append(div);
+      }
+      const row=mk('div','','today-visit'), status=done.get(x.id), title=mk('div',x.label,'today-visit-body');
+      if(status)title.append(mk('p','Хийсэн · '+status.staff,'page-sub'));
+      if(issues.has(x.id))title.append(mk('p','Асуудал тэмдэглэсэн','today-warning'));
+      row.append(title);
+      if(day.value===today){
+       if(!status){
+        const yes=mk('button','Хийсэн','btn-sm ghost');yes.type='button';yes.setAttribute('aria-label',x.label+' хийсэн');
+        yes.onclick=()=>record('clean_done',{item:x.id},yes);row.append(yes);
+       }
+       const more=document.createElement('details'), label=mk('summary','Асуудал');
+       const form=document.createElement('form'), text=document.createElement('input');text.className='ctl';text.required=true;text.maxLength=300;text.setAttribute('aria-label',x.label+' асуудал');
+       const send=mk('button','Мэдээлэх','btn-sm primary');send.type='submit';
+       form.append(text,send);form.onsubmit=e=>{e.preventDefault();void record('clean_issue',{item:x.id,note:text.value.trim()},send);};
+       more.append(label,form);row.append(more);
+      }
+      zones.get(x.area).append(row);
+    }
+    $("cryoOpsCount").textContent=done.size+' / '+data.template.length+' тэмдэглэсэн';
+    for(const e of data.events||[]){
+     if(e.kind==='clean_done')continue;
+     const card=mk('div','','today-visit');const text=mk('div','','today-visit-body');
+     const time=new Intl.DateTimeFormat('mn-MN',{timeZone:'Asia/Ulaanbaatar',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(e.created_at));
+     text.append(mk('strong','#'+e.id+' · '+(cryoOpsKind[e.kind]||e.kind)+' · '+time+' · '+e.staff));
+     const item=data.template.find(x=>x.id===e.payload.item);
+     const names=Object.fromEntries((cryoOpsFields[e.kind]||[]).map(([k,label])=>[k,label]));
+     text.append(mk('p',[...(item?[item.label]:[]),...Object.entries(e.payload).filter(([key])=>key!=='item').map(([k,v])=>(names[k]||({note:'Тэмдэглэл',event_id:'Хамаарах бичлэг'}[k]||k))+': '+v)].join(' · '),'page-sub'));
+     card.append(text);logs.append(card);
+    }
+    if(!logs.children.length)logs.append(mk('p','Асуудал, сав, материалын бичлэг алга.','page-sub'));
+    $("cryoOpsEntry").hidden=day.value!==today;
+    say('');
+   }catch(error){if(token===cryoOpsSeq){list.replaceChildren();logs.replaceChildren();say(error.message||'Уншиж чадсангүй.');}}
+ };
+ action.onchange=makeFields;
+ if(!fieldList.children.length)makeFields();
+ $("cryoOpsEntry").onsubmit=async e=>{
+   e.preventDefault();const vals={};
+   for(const f of fieldList.querySelectorAll('input'))if(f.value.trim()!=='')vals[f.dataset.key]=f.type==='number'?Number(f.value):f.value.trim();
+   if(await record(action.value,vals,$("cryoOpsSave"))){makeFields();}
+ };
+ $("cryoOpsRefresh").onclick=load;
+ day.onchange=load;
+ person.onchange=load;
+ host.ontoggle=()=>{if(host.open)load();};
+}
+
+function renderTodayDesk() {
+  const root=$("todayDesk"), list=$("todayList"), search=$("todaySearch"), note=$("todayFeedback");
+  if (!root || !list || !search || !note) return;
+  if (!search.dataset.ready) { search.dataset.ready='1'; search.addEventListener('input',renderTodayDesk); }
+  renderCryoOps();
+  $("todayMoney").hidden=!todayFinanceEnabled();
+  if(todayFinanceEnabled())renderTodayMoney();
+  list.replaceChildren();
+  const intakeActor=$("todayIntakeActor");
+  if(intakeActor){
+    const fallback=isAdminUser()&&!bookingEmployee();
+    $("todayIntakeActorField").hidden=!fallback;
+    if(fallback){
+      const before=intakeActor.value;
+      intakeActor.replaceChildren(new Option('Сонгох',''));
+      cache.staff.filter(x=>x.active).forEach(x=>intakeActor.add(new Option(x.name,String(x.id))));
+      intakeActor.value=before;
+    }
+  }
+  const walkIn=$("todayWalkIn");
+  if(walkIn)walkIn.onclick=()=>{
+    if(!isAdminUser()&&!bookingEmployee()){note.textContent='Бүртгэх ажилтнаа сонгоно уу.';return;}
+    $("bkScheduleDate").value=bookingDateToday();
+    renderBookingSchedule();
+    $("bkScheduleDate").focus();$("bkScheduleDate").scrollIntoView({block:'center'});
+    note.textContent='Үйлчилгээ болон сул цагаа сонгоод, нэр утсыг нэг удаа бүртгэнэ.';
+  };
+  const today=bookingDateToday(), slots=cache.bookings.filter(b=>b.booked_date===today && b.status!=='cancelled');
+  const grouped=new Map();
+  for (const b of slots) {
+    const key=b.booking_group ? JSON.stringify([b.booking_group,b.team_id??null,nameKey(b.customer_name),normalizePhone(b.phone)]) : 'slot:'+b.id;
+    if(!grouped.has(key)) grouped.set(key,[]);
+    grouped.get(key).push(b);
+  }
+  const close=$("todayClose");
+  if(close && isAdminUser()){
+    close.hidden=false;
+    const ledger=cache.sales.filter(x=>x.sale_date===today&&!x.archived_at&&isReportableSale(x));
+    const sum=field=>ledger.reduce((n,r)=>n+(Number(r[field])||0),0);
+    const cash=sum('cash'),khan=sum('khan'),golomt=sum('golomt'),refund=sum('refund');
+    $("todayCash").textContent=[['Бэлэн',cash],['Хаан',khan],['Голомт',golomt],['Буцаалт',refund],['Цэвэр орсон мөнгө',cash+khan+golomt-refund]].map(([k,v])=>k+' '+money(v)).join(' · ');
+    const refreshClose=async()=>{
+      if(!close.open||!todayFinanceEnabled())return;
+      const {data,error}=await sb.rpc('cryo_receivable_day',{p_day:today,p_staff_id:null});
+      const out=$("todayReceivableClose");
+      out.textContent=!error&&data?('Өдрийн нийт цэвэр мөнгө '+money(cash+khan+golomt-refund+Number(data.net_collected))+' · Шинэ төлөлтийн бүртгэлээс '+money(data.net_collected)+' · Үлдсэн шинэ авлага '+money(data.open_amount)+' · Бэлэн '+money(data.cash)+' · Хаан '+money(data.khan)+' · Голомт '+money(data.golomt)+' · Буцаалт '+money(Number(data.refund_cash)+Number(data.refund_khan)+Number(data.refund_golomt))):'Шинэ авлагын тайлан уншигдсангүй.';
+    };
+    close.ontoggle=refreshClose;
+    if(close.open)void refreshClose();
+    $("todayNonCash").textContent=[['Нэхэмжлэх',sum('invoice')],['Бартер',sum('barter')],['Дотоод',sum('internal_amount')]].map(([k,v])=>k+' '+money(v)).join(' · ')+' · Банкны хуулгаар тулгаагүй ERP дүн';
+  } else if(close) close.hidden=true;
+  const q=search.value.trim(), phone=normalizePhone(q);
+  const firms=cache.staff.filter(s=>s.active);
+  const rowList=[...grouped.values()].map(g=>g.sort((a,b)=>String(a.starts_at).localeCompare(String(b.starts_at))));
+  rowList.sort((a,b)=>String(a[0].starts_at).localeCompare(String(b[0].starts_at)));
+  const mk=(tag,t,cl)=>{const x=document.createElement(tag);x.textContent=t;if(cl)x.className=cl;return x;};
+  const btn=(t,click)=>{const x=mk('button',t,'btn-sm ghost');x.type='button';x.onclick=click;return x;};
+  for (const group of rowList) {
+    const b=group[0], who=b.customer_name||'Нэргүй';
+    const refMatch=group.some(x=>[x.ref,x.booking_group].some(v=>String(v||'').toLowerCase().includes(q.toLowerCase())));
+    if(q && !refMatch && !matchesName(who,q) && !(phone && normalizePhone(b.phone).includes(phone))) continue;
+    const card=mk('article','','today-visit'), h=mk('div','','today-visit-body');
+    h.append(mk('strong', [b.booked_time,who].filter(Boolean).join(' · ')),
+      mk('div', bookingUsage(group,cache.services).label || group.map(x=>x.service||'Үйлчилгээ').join(' + '),'page-sub'));
+    const actions=mk('div','','today-visit-actions');
+    const confirmed=group.filter(x=>x.status==='confirmed'), unpaid=group.filter(x=>x.booking_kind!=='package' && x.payment_status!=='paid' && !todayClaims.has(Number(x.id)));
+    const olderClaim=group.map(x=>todayClaims.get(Number(x.id))).find(Boolean);
+    const packages=confirmed.filter(x=>x.booking_kind==='package'), unresolved=packages.filter(x=>!x.package_contract_id);
+    const pending=group.filter(x=>x.status==='pending').length;
+    const arrived=group.filter(x=>x.arrived_at).length;
+    const intake=group.filter(x=>x.status==='pending'||x.status==='confirmed');
+    h.append(mk('span',(group[0].ref||'')+(arrived?' · Ирсэн '+arrived:'')+'','page-sub'));
+    if(intake.some(x=>!x.arrived_at)){
+      const accept=btn('Ирсэн гэж бүртгэх',async()=>{
+        const employee=bookingEmployee(), actor=employee?.id||(isAdminUser()?Number(intakeActor?.value):null);
+        if(!actor){note.textContent='Хүлээн авсан ажилтнаа сонгоно уу.';intakeActor?.focus();return;}
+        accept.disabled=true;
+        try{
+          const {data,error}=await sb.rpc('cryo_arrive_visit',{p_ids:intake.map(x=>x.id),p_actor:actor});
+          if(error)throw error;
+          applyCheckoutResult(data);renderBookings();renderOverview();
+          note.textContent='Ирснийг бүртгэлээ. Мөнгө, багцын эрх өөрчлөгдөөгүй.';
+        }catch(error){note.textContent=error.message||'Ирснийг хадгалж чадсангүй.';accept.disabled=false;}
+      });
+      actions.append(accept);
+    }
+    h.append(mk('span',[confirmed.length ? confirmed.length+' баталгаажсан':'', group.length-confirmed.length-pending>0 ? group.length-confirmed.length-pending+' дууссан':'',pending ? pending+' хүлээгдэж буй':''].filter(Boolean).join(' · '),'page-sub'));
+    if(unpaid.length) actions.append(btn('Төлбөр бүртгэх',()=>openBookingPayment(unpaid[0],unpaid)));
+    if(olderClaim) actions.append(btn(olderClaim.open_amount>0?'Авлага '+money(olderClaim.open_amount):'Авлага төлөгдсөн',()=>{
+      $("todayMoney").open=true; $("todayMoneySearch").value=olderClaim.booking_ref||who;
+      $("todayMoneyRefresh").click(); $("todayMoney").scrollIntoView({block:'nearest'});
+    }));
+    if(todayFinanceEnabled() && unpaid.length===group.length && (group.length===1||b.booking_group) &&
+       group.every(x=>x.status==='done'&&!x.team_id&&!Number(x.deposit||0)&&!cache.sales.some(s=>Number(s.booking_id)===Number(x.id)))){
+      const grouped=group.length>1, ids=group.map(x=>Number(x.id)).sort((a,b)=>a-b);
+      const draft=(actor,action,values={})=>grouped
+        ? {action:'group',booking_ids:ids,staff_id:actor?.id||null,cash:0,khan:0,golomt:0,...values}
+        : {action,booking_id:b.id,staff_id:actor?.id||null,...values};
+      const amount=bookingUsage(group,cache.services).total;
+      const openClaim=btn('Авлагаар бүртгэх',async()=>{
+        const actor=bookingEmployee();
+        if(!actor&&!isAdminUser()){note.textContent='Бүртгэх ажилтнаа сонгоно уу.';return;}
+        if(!confirm(who+' · '+money(amount)+'-ийг авлагаар бүртгэх үү? Одоо орсон мөнгө гэж тооцохгүй.'))return;
+        openClaim.disabled=true;
+        try{
+          await todayMoneyRequest(draft(actor,'open'));
+          $("todayMoney").open=true; $("todayMoneySearch").value=b.ref||who;
+          $("todayMoneyRefresh").click();
+          note.textContent='Авлага бүртгэгдлээ. Шинэ орлого нэмэгдээгүй.';
+        }catch(error){note.textContent=error.message||'Авлага хадгалсангүй.';openClaim.disabled=false;}
+      });
+      actions.append(openClaim);
+      if(isAdminUser()&&!grouped){
+        const organization=document.createElement('details');
+        organization.append(mk('summary','Байгууллагын авлага'));
+        const orgForm=document.createElement('form');orgForm.className='today-tender';
+        const field=(caption,len)=>{
+          const label=mk('label',caption+' '), el=document.createElement('input');
+          el.type='text';el.className='ctl';el.required=true;el.maxLength=len;
+          label.append(el);orgForm.append(label);return el;
+        };
+        const payer=field('Төлөгч байгууллага',150), invoice=field('Нэхэмжлэхийн дугаар',100);
+        const orgSave=mk('button','Авлага хадгалах','btn-sm primary');orgSave.type='submit';orgForm.append(orgSave);
+        organization.append(orgForm,mk('p','Баримт бичгийн дугаарыг бүртгэнэ. Мөнгө орсон гэж тооцохгүй.','page-sub'));
+        orgForm.onsubmit=async e=>{
+          e.preventDefault();if(!payer.value.trim()||!invoice.value.trim())return;
+          if(!confirm(payer.value.trim()+' байгууллагад '+money(amount)+' авлага бүртгэх үү?'))return;
+          orgSave.disabled=true;
+          try{
+            await todayMoneyRequest({action:'open_organization',booking_id:b.id,staff_id:null,payer_label:payer.value.trim(),invoice_ref:invoice.value.trim()});
+            $("todayMoney").open=true;$("todayMoneySearch").value=b.ref||who;$("todayMoneyRefresh").click();
+            note.textContent='Байгууллагын авлага бүртгэгдлээ. Орлого нэмэгдээгүй.';
+          }catch(error){note.textContent=error.message||'Авлага хадгалагдсангүй.';orgSave.disabled=false;}
+        };
+        actions.append(organization);
+      }
+
+      const receipt=document.createElement('details');
+      receipt.append(mk('summary',(grouped?'Нэгтгэн мөнгө авах':'Мөнгө авах')+' · '+money(amount)));
+      const form=document.createElement('form');form.className='today-tender';
+      const fields={};
+      for(const [key,label] of [['cash','Бэлэн ₮'],['khan','Хаан ₮'],['golomt','Голомт ₮']]){
+        const f=mk('label',label+' '), input=document.createElement('input');
+        input.className='ctl';input.type='number';input.min='0';input.max=String(amount);input.step='1';input.inputMode='numeric';input.value='0';
+        f.append(input);fields[key]=input;form.append(f);
+      }
+      const save=mk('button','Орсон мөнгө хадгалах','btn-sm primary');save.type='submit';form.append(save);
+      const due=mk('p','Дутуу төлбөл үлдсэн дүн авлагад үлдэнэ.','page-sub');receipt.append(form,due);
+      form.onsubmit=async e=>{
+        e.preventDefault();
+        const actor=bookingEmployee();
+        if(!actor&&!isAdminUser()){note.textContent='Бүртгэх ажилтнаа сонгоно уу.';return;}
+        const values=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,Number(v.value)]));
+        const paid=Object.values(values).reduce((a,b)=>a+b,0);
+        if(Object.values(values).some(x=>!Number.isSafeInteger(x)||x<0)||paid<=0||paid>amount){note.textContent='Дүн 0-ээс их, '+money(amount)+'-өөс хэтрэхгүй байна.';return;}
+        if(paid<amount&&!confirm(money(paid)+' орсныг, '+money(amount-paid)+' авлага үлдсэнийг бүртгэх үү?'))return;
+        const body=draft(actor,'open_collect',values);
+        save.disabled=true;
+        try{
+          const data=await todayMoneyRequest(body);
+          $("todayMoney").open=true; $("todayMoneySearch").value=b.ref||who;
+          $("todayMoneyRefresh").click();
+          note.textContent='Төлөлт бүртгэгдлээ. Үлдсэн авлага '+money(data?.open_balance??(amount-paid))+'.';
+        }catch(error){note.textContent=error.message||'Төлөлтийг хадгалсангүй.';save.disabled=false;}
+      };
+      actions.append(receipt);
+    }
+    if(confirmed.length) {
+      const details=document.createElement('details'), s=mk('summary','Үйлчилгээ дуусгах');
+      const box=mk('div','','today-visit-actions'), pick=document.createElement('select');
+      pick.className='ctl sm';pick.setAttribute('aria-label','Үйлчилгээ үзүүлсэн ажилтан');
+      pick.append(new Option('Ажилтан сонгох',''));for(const staff of firms)pick.append(new Option(staff.name,String(staff.id)));
+      const existing=[...new Set(confirmed.map(x=>Number(x.performed_by)).filter(Boolean))];
+      if(existing.length===1 && firms.some(x=>Number(x.id)===existing[0])) pick.value=String(existing[0]);
+      const providersBySlot=new Map(), overrides=document.createElement('details');
+      if(confirmed.length>1){
+        overrides.append(mk('summary','Үйлчилгээ бүр өөр ажилтантай'));
+        for(const item of confirmed){
+          const type=cache.services.find(x=>Number(x.id)===Number(item.service_id));
+          const f=mk('label',(item.booked_time||'')+' '+(type?.name||item.service||'Үйлчилгээ')+' ');
+          const choose=document.createElement('select');choose.className='ctl sm';
+          choose.append(new Option('Дээрх ажилтнаар',''));
+          for(const worker of firms)choose.append(new Option(worker.name,String(worker.id)));
+          f.append(choose);overrides.append(f);providersBySlot.set(item.id,choose);
+        }
+      }
+      const packageSelect=document.createElement('select');
+      packageSelect.className='ctl';packageSelect.setAttribute('aria-label','Ашиглах багц');
+      const packagesStatus=mk('p','','page-sub');packagesStatus.setAttribute('role','status');
+      const loadPackages=async()=>{
+        const employee=bookingEmployee();
+        if(!employee&&!isAdminUser()){packagesStatus.textContent='Эхлээд бүртгэх ажилтнаа сонгоно уу.';return;}
+        lookup.disabled=true;
+        packageSelect.replaceChildren(new Option('Багц сонгох',''));
+        packagesStatus.textContent='Ашиглаж болох багцыг шалгаж байна…';
+        try{
+          const {data,error}=await sb.rpc('cryo_visit_package_options',{p_ids:unresolved.map(x=>x.id),p_actor:employee?.id||null});
+          if(error)throw error;
+          const options=data?.options||[];
+          for(const c of options){
+            const balance=c.services.map(x=>x.label+' '+x.remaining+' эрх (ашиглах '+x.needed+')').join(', ');
+            packageSelect.append(new Option(c.package_label+(c.guest_approved?' · Зөвшөөрөлтэй':'')+' · '+balance+(c.expires_on?' · '+c.expires_on:''),String(c.id)));
+          }
+          packageSelect.hidden=!options.length;
+          packagesStatus.textContent=options.length?'Үлдэгдлийг хараад ашиглах багцаа сонгоно уу.':data?.reason==='identity'?'Нэр, утас болон багцын эзэмшигчийг тулгах шаардлагатай. Эрх хасаагүй.':'Сонгосон үйлчилгээнүүдэд хүрэлцэх баталгаатай багц алга. Эрх хасаагүй.';
+        }catch(error){packagesStatus.textContent=error.message||'Багц шалгаж чадсангүй.';}
+        finally{lookup.disabled=false;}
+      };
+      const lookup=btn('Ашиглах багц харах',loadPackages);
+      packageSelect.hidden=true;
+      if(unresolved.length)details.addEventListener('toggle',()=>{if(details.open&&packageSelect.options.length===0&&!lookup.disabled)loadPackages();});
+      const finish=btn('Хадгалах',async()=>{
+        const employee=bookingEmployee();
+        if(!pick.value){note.textContent='Үйлчилгээ үзүүлсэн ажилтнаа сонгоно уу.';pick.focus();return;}
+        if(!employee&&!isAdminUser()){note.textContent='Бүртгэх ажилтны нэрээ сонгоно уу.';return;}
+        if(unresolved.length&&!packageSelect.value){packagesStatus.textContent='Эрх хасахын тулд баталгаатай багц сонгоно уу.';return;}
+        finish.disabled=true;pick.disabled=true;packageSelect.disabled=true;
+        try{
+          const {data,error}=await sb.rpc('complete_cryo_visit',{p_ids:confirmed.map(x=>x.id),p_actor:employee?.id||null,p_provider:Number(pick.value),...(unresolved.length?{p_contract:Number(packageSelect.value)}:{}),...(overrides.open ? {p_providers:Object.fromEntries([...providersBySlot].filter(([,select])=>select.value).map(([id,select])=>[id,Number(select.value)]))} : {})});
+          if(error)throw error;
+          applyCheckoutResult(data);renderBookings();renderOverview();
+          note.textContent=confirmed.length+' үйлчилгээ дууслаа. Төлбөрийн бүртгэл өөрчлөгдөөгүй.';
+        }catch(error){note.textContent=error.message || 'Хадгалж чадсангүй.';finish.disabled=false;pick.disabled=false;packageSelect.disabled=false;}
+      });
+      finish.className='btn-sm primary';
+      box.append(pick,finish);
+      details.append(s,mk('p',confirmed.length>1?'Сонгосон ажилтан энэ захиалгын '+confirmed.length+' үйлчилгээнд бүртгэгдэнэ. Өөр ажилтнууд хийсэн бол доороос өөрчилнө.':(packages.length?'Баталгаатай багцаас эрх хасна. Мөнгөн орлого үүсэхгүй.':'Үйлчилгээ л дуусна. Төлбөр тусдаа.'),'page-sub'),box);
+      if(confirmed.length>1)details.append(overrides);
+      if(unresolved.length)details.append(lookup,packageSelect,packagesStatus);
+      if(unresolved.length&&isAdminUser()){
+        const guest=document.createElement('details');guest.append(mk('summary','Өөр хүн ашиглах зөвшөөрөл'));
+        const form=document.createElement('form');form.className='today-tender';
+        const input=(name,type,max)=>{
+          const label=mk('label',name+' '), a=document.createElement('input');
+          a.type=type;a.className='ctl';a.required=true;
+          if(type==='number'){a.min='1';a.step='1';}else a.maxLength=max;
+          label.append(a);form.append(label);return a;
+        };
+        const contract=input('Багцын дугаар','number'), proof=input('Эзэмшигчийн зөвшөөрлийн баримт','text',150);
+        const allow=mk('button','Зөвшөөрөл бүртгэх','btn-sm primary');allow.type='submit';form.append(allow);
+        const revoke=btn('Зөвшөөрлийг цуцлах',()=>toggleGuest(true));form.append(revoke);
+        const toggleGuest=async cancel=>{
+          const id=Number(contract.value);
+          if(!Number.isSafeInteger(id)||id<=0){packagesStatus.textContent='Багцын дугаар оруулна уу.';return;}
+          if(!cancel&&proof.value.trim().length<3){packagesStatus.textContent='Зөвшөөрлийн баримтаа оруулна уу.';return;}
+          if(cancel&&!confirm('Энэ ирэлтийн зөвшөөрлийг цуцлах уу?'))return;
+          allow.disabled=true;revoke.disabled=true;
+          try{
+            const {error}=await sb.rpc('cryo_guest_package_visit',{p_ids:unresolved.map(x=>x.id),p_contract:id,p_consent_ref:cancel?null:proof.value.trim(),p_revoke:cancel});
+            if(error)throw error;
+            await loadPackages();
+            note.textContent=cancel?'Зөвшөөрлийг цуцлав. Эрх хасаагүй.':'Зөвхөн энэ ирэлтэд зөвшөөрөл бүртгэгдлээ. Эрх хасаагүй.';
+          }catch(error){note.textContent=error.message||'Зөвшөөрөл хадгалагдсангүй.';}
+          finally{allow.disabled=false;revoke.disabled=false;}
+        };
+        form.onsubmit=e=>{e.preventDefault();void toggleGuest(false);};
+        guest.append(mk('p','Эзэмшигчийн зөвшөөрлийг тулгасан бол зөвхөн энэ ирэлтэд хэрэглэнэ.','page-sub'),form);
+        details.append(guest);
+      }
+
+      h.append(details);
+    }
+    card.append(h,actions);list.append(card);
+  }
+  if(!list.children.length)list.append(mk('p',q?'Тохирох захиалга алга.':'Өнөөдөр захиалга алга.','page-sub'));
+}
+
 function renderBookings() {
+  renderTodayDesk();
   const body = $("bkBody");
   body.innerHTML = "";
   syncBookingDeviceFilter();
@@ -952,7 +1447,7 @@ function renderBookings() {
   const groupRows=new Map();
   for(const group of groups){
     const live=group.filter(b=>b.status!=='cancelled');
-    const unpaid=live.filter(b=>b.booking_kind!=='package'&&b.payment_status!=='paid');
+    const unpaid=live.filter(b=>b.booking_kind!=='package'&&b.payment_status!=='paid'&&!todayClaims.has(Number(b.id)));
     const anchor=unpaid[0]||group[0], summary=document.createElement('tr');
     summary.className='booking-group-row';
     const usage=bookingUsage(live,cache.services), dueUsage=bookingUsage(unpaid,cache.services);
@@ -1227,6 +1722,10 @@ function renderBookingSelection() {
   $("bkNewForm").hidden = !bkSelectedSlots.length;
   $("bkNewTitle").textContent = `Сонгосон ${bkSelectedSlots.length} цагт захиалга бүртгэх`;
   const teamMode = $("bkNewRecipient").value === 'team';
+  const contactless=$("bkNewRecipient").value==='walk_in';
+  if($("bkNewPhoneField"))$("bkNewPhoneField").hidden=contactless;
+  if($("bkNewKind")){if(contactless)$("bkNewKind").value='standard';$("bkNewKind").disabled=contactless;}
+
   $("bkNewName").closest('.field').hidden = teamMode;
   $("bkNewTeamField").hidden = !teamMode;
   const list = $("bkSelectedTimes"); list.replaceChildren();
@@ -1253,12 +1752,13 @@ async function loadBookingTeams() {
 async function saveStaffBooking() {
   const button = $("bkNewSave"), slots = [...bkSelectedSlots];
   if (button.disabled || !slots.length) return;
-  const teamMode = $("bkNewRecipient").value === 'team';
+  const teamMode = $("bkNewRecipient").value === 'team', contactless = $("bkNewRecipient").value === 'walk_in';
   const team = teamMode ? bkTeams.find(t => String(t.id) === $("bkNewTeam").value) : null;
-  const name = teamMode ? team?.name : $("bkNewName").value.trim(), phone = $("bkNewPhone").value.trim();
-  if (!name || !phone) return alert('Үйлчлүүлэгч эсвэл багаа сонгож, холбоо барих утсаа оруулна уу.');
-  const employee = bookingEmployee();
-  if (isSharedStaffAccount() && !employee) return alert('Бүртгэх ажилтны нэрээ сонгоно уу.');
+  const name = teamMode ? team?.name : $("bkNewName").value.trim(), phone = contactless ? null : $("bkNewPhone").value.trim();
+  if (!name || (!contactless&&!phone)) return alert('Үйлчлүүлэгч эсвэл багаа сонгож, холбоо барих утсаа оруулна уу.');
+  const employee = bookingEmployee()||(contactless&&isAdminUser()?cache.staff.find(x=>x.active&&Number(x.id)===Number($("todayIntakeActor")?.value)):null);
+  if ((isSharedStaffAccount()||contactless) && !employee) return alert('Бүртгэх ажилтны нэрээ сонгоно уу.');
+  if (contactless && slots.some(x=>x.startsAt.slice(0,10)!==bookingDateToday())) return alert('Утасгүй шууд ирэлтийг зөвхөн өнөөдөр бүртгэнэ.');
   // Selections survive device/day changes, so confirm every time before booking several slots.
   if (slots.length > 1) {
     const list = [...slots].sort((a,b)=>a.startsAt.localeCompare(b.startsAt)).map(slot => `• ${slot.startsAt.slice(0,10)} ${slot.startsAt.slice(11,16)} · ${cache.services.find(s => s.id === slot.serviceId)?.name || ''}`).join('\n');
@@ -1266,14 +1766,14 @@ async function saveStaffBooking() {
   }
   if (slots.some(slot => !staffCanChange(slot.startsAt.slice(0,10)))) return alert('Ажилтан зөвхөн өнөөдөр, маргаашийн цагт захиалга бүртгэнэ. Бусад өдрийг сонголтоос хасна уу.');
   button.disabled = true;
-  if (!teamMode && normalizePhone(phone).length === 8) ensureCustomer(name, phone).catch(() => {});
+
   try {
     const group = crypto.randomUUID();
     // One insert statement: a conflict rolls back every selected slot.
     const { data, error } = await sb.from('bookings').insert(slots.map(slot => ({
       ref: slot.ref, booking_group: group, customer_name: teamMode ? `Баг: ${name}` : name, phone,
       team_id: team?.id || null, service_id: slot.serviceId, starts_at: slot.startsAt,
-      booking_kind: $("bkNewKind").value, status: 'confirmed', amount: 0, deposit: 0,
+      booking_kind: contactless ? "standard" : $("bkNewKind").value, status: 'confirmed', amount: 0, deposit: 0,
       staff_id: employee?.id || null, user_id: null,
       note: `Ажилтнаар бүртгэсэн: ${employee?.name || me?.full_name || me?.email || ''}. ${$("bkNewNote").value.trim()}`,
     }))).select();
@@ -1282,8 +1782,12 @@ async function saveStaffBooking() {
     cache.bookings = [...data, ...cache.bookings.filter(row => !ids.has(row.id))];
     bkSelectedSlots = [];
     ['bkNewName','bkNewPhone','bkNewNote'].forEach(id => { $(id).value = ''; });
+    const todays=data.find(x=>x.booked_date===bookingDateToday());
+    if(todays && $("todaySearch")){ $("todaySearch").value=todays.ref||phone; }
     renderBookingSelection(); renderBookings(); renderOverview();
-    refreshCustomers();
+    if(todays && $("todaySearch")){ $("todaySearch").focus?.(); $("todayDesk")?.scrollIntoView?.({block:'start'}); }
+    if(!teamMode&&!contactless&&normalizePhone(phone).length===8)ensureCustomer(name,phone).then(()=>refreshCustomers()).catch(()=>{});
+    else refreshCustomers();
   } catch (error) {
     $("bkNewStatus").textContent = error.code === '23P01' ? 'Сонгосон цагийн аль нэг нь захиалагдсан эсвэл давхцсан байна. Аль ч цаг хадгалагдаагүй. Сонголтоо засна уу.' : 'Хадгалж чадсангүй: ' + error.message;
     const refreshed = await fetchAll(() => sb.from('bookings').select('*').order('id'));
@@ -2353,9 +2857,98 @@ function renderTodaySales() {
   if (!rows.length) body.innerHTML='<tr><td colspan="8"><div class="empty">Өнөөдөр борлуулалт бүртгэгдээгүй байна.</div></td></tr>';
 }
 
+const cryoCombinedMoneyHeader=['Огноо','Бичлэгийн №','Эх үүсвэр','Ажилтны №','Бэлэн','Хаан','Голомт','Буцаалт','Нээсэн авлага','Нэхэмжлэх','Бартер','Дотоод','Цэвэр мөнгө'];
+function cryoCombinedMoneyRows(legacy,events){
+  const amount=v=>Number(v||0);
+  const a=legacy.map(x=>{
+    const cash=amount(x.cash),khan=amount(x.khan),golomt=amount(x.golomt),refund=amount(x.refund);
+    return [x.sale_date,'S-'+x.id,'Өмнөх борлуулалт',x.staff_id,cash,khan,golomt,refund,0,amount(x.invoice),amount(x.barter),amount(x.internal_amount),cash+khan+golomt-refund];
+  });
+  const b=events.filter(x=>['open','collect','refund'].includes(x.action)).map(x=>{
+    const moneyIn=x.action==='collect';
+    const cash=moneyIn?amount(x.cash):0,khan=moneyIn?amount(x.khan):0,golomt=moneyIn?amount(x.golomt):0;
+    const refund=x.action==='refund'?amount(x.amount):0, claim=x.action==='open'?amount(x.amount):0;
+    return [x.event_date,'R-'+x.event_id,({open:'Авлага нээсэн',collect:'Орлого орсон',refund:'Төлөлт буцаасан'})[x.action],x.staff_id,cash,khan,golomt,refund,claim,0,0,0,cash+khan+golomt-refund];
+  });
+  return [...a,...b].sort((x,y)=>String(x[0]).localeCompare(String(y[0]))||String(x[1]).localeCompare(String(y[1])));
+}
+function cryoCsv(rows){
+  const quote=v=>{
+    let x=String(v??'');
+    if(typeof v!=='number'&&/^[\s]*[=+@-]/.test(x))x="'"+x;
+    return '"'+x.replace(/"/g,'""')+'"';
+  };
+  return '\uFEFF'+rows.map(r=>r.map(quote).join(',')).join('\r\n');
+}
+async function cryoLegacyRowsMatch(rows,control){
+  if(!control||Number(control.row_count)!==rows.length||!crypto.subtle)return false;
+  const text=rows.map(x=>[x.id,x.sale_date,x.staff_id??'',...['cash','khan','golomt','refund','invoice','barter','internal_amount'].map(k=>Number(x[k]||0))].join('|')).sort().join('\n');
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+  const fingerprint=Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
+  return fingerprint===control.fingerprint;
+}
+let todayReportCache=null;
+let todayReportSeq=0;
+async function loadTodayMoneyReport(){
+  const host=$("repTodayMoneyRange"), output=$("repTodayMoneyOutput"), copy=$("repTodayMoneyCsv"), combinedCsv=$("repCombinedMoneyCsv");
+  if(!host||!output||!copy)return;
+  host.hidden=!todayFinanceEnabled();if(host.hidden)return;
+  const {from,to,rows}=reportRows(), actor=bookingEmployee(), actorId=isAdminUser()?null:actor?.id;
+  copy.disabled=true;
+  if(combinedCsv){combinedCsv.hidden=!isAdminUser();combinedCsv.disabled=true;}
+  if(!isAdminUser()&&!actorId){output.textContent='Шинэ мөнгөн бүртгэл харахын тулд ажилтнаа сонгоно уу.';return;}
+  const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+  const f=iso(from), t=iso(to);
+  if((Date.parse(t)-Date.parse(f))/86400000>365 || t<f){output.textContent='Шинэ мөнгөн бүртгэлд 366 хүртэл хоногийн хугацаа сонгоно уу.';return;}
+  const token=++todayReportSeq,key=JSON.stringify([f,t,me?.id,actorId]);
+  output.textContent='Шинэ мөнгөн бүртгэлийг тулгаж байна…';
+  let value=!isAdminUser()&&todayReportCache?.key===key?todayReportCache.value:null;
+  if(!value){
+    const {data,error}=await sb.rpc('cryo_receivable_report',{p_from:f,p_to:t,p_staff_id:actorId||null});
+    if(token!==todayReportSeq)return;
+    if(error||!Array.isArray(data?.daily)){output.textContent='Шинэ мөнгөн бүртгэл уншигдсангүй. Дүнг нэгтгээгүй.';return;}
+    todayReportCache={key,value:data};value=data;
+  }
+  if(token!==todayReportSeq)return;
+  const daily=value.daily;
+  const old=rows.reduce((n,x)=>n+Number(x.cash||0)+Number(x.khan||0)+Number(x.golomt||0)-Number(x.refund||0),0);
+  const current=daily.reduce((n,x)=>n+Number(x.net_collected||0),0);
+  // Independent database totals prevent a failed or stale legacy page from silently understating cash.
+  let combined='';
+  let reconciled=false;
+  if(isAdminUser()){
+    const {data:control,error:controlError}=await sb.rpc('cryo_legacy_money_control',{p_from:f,p_to:t});
+    if(token!==todayReportSeq)return;
+    reconciled=!controlError && await cryoLegacyRowsMatch(rows,control);
+    if(token!==todayReportSeq)return;
+    combined=reconciled?' · Нийт мөнгөн дүн '+money(old+current):' · Хуучин борлуулалт тулгагдаагүй. Нэгдсэн дүнг харуулаагүй.';
+  }
+  if(combinedCsv&&isAdminUser()&&reconciled){
+    combinedCsv.disabled=false;
+    combinedCsv.onclick=()=>{
+      const journal=cryoCombinedMoneyRows(rows,value.events||[]);
+      const b=new Blob([cryoCsv([cryoCombinedMoneyHeader,...journal])],{type:'text/csv;charset=utf-8;'});
+      const l=document.createElement('a');l.href=URL.createObjectURL(b);l.download='cryo-negdsen-mongo-'+f+'-'+t+'.csv';
+      document.body.append(l);l.click();setTimeout(()=>{URL.revokeObjectURL(l.href);l.remove();},500);
+    };
+  }
+  output.textContent='Шинэ бүртгэлийн цэвэр орсон мөнгө '+money(current)+' · Хугацааны эцсийн авлага '+money(daily.at(-1)?.open_amount||0)+combined;
+  copy.disabled=false;
+  copy.onclick=()=>{
+    const quote=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+    const head=['Огноо','Бүртгэлийн №','Үйлдэл','Ажилтны №','Авлагын №','Төлөлтийн №','Бэлэн','Хаан','Голомт','Дүн'];
+    const body=(value.events||[]).map(x=>[x.event_date,x.event_id,({open:'Авлага',collect:'Орлого',refund:'Буцаалт'})[x.action]||'Бусад',x.staff_id,x.receivable_id,x.collection_id,x.cash,x.khan,x.golomt,x.amount]);
+    const blob=new Blob(['\uFEFF'+[head,...body].map(r=>r.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8;'});
+    const link=document.createElement('a');link.href=URL.createObjectURL(blob);
+    link.download='cryo-mungun-burtgel-'+f+'-'+t+'.csv';document.body.append(link);link.click();
+    setTimeout(()=>{URL.revokeObjectURL(link.href);link.remove();},500);
+  };
+}
+
 function renderReports() {
   if (!$("repRange")) return;
   renderTodaySales();
+  if(document.querySelector('[data-panel="reports"].on'))void loadTodayMoneyReport();
   fillYearSelect($("repYear"));
   if (![...$("repYear").options].some((option) => option.value === repSelectedYear)) {
     repSelectedYear = availableYears()[0] || "all";
@@ -2958,11 +3551,23 @@ function setBookingCheckoutMode(on, usage = null) {
   $("f_svc").readOnly = on; $("f_name").readOnly = on; $("f_phone").readOnly = on;
 }
 
-function openBookingPayment(booking, rows = null, method = 'cash') {
+async function openBookingPayment(booking, rows = null, method = 'cash') {
   const employee=bookingEmployee();
   if (!isAdminUser() && !employee) return alert('Бүртгэх ажилтны нэрээ сонгоно уу.');
   const group = rows?.length ? rows : paymentGroup(booking);
   if (!group.length) return alert('Төлөх захиалга үлдээгүй байна.');
+  if(todayFinanceEnabled()){
+    const {data,error}=await sb.rpc('cryo_receivable_list',{p_staff_id:employee?.id||null,p_booking_ids:group.map(x=>x.id),p_limit:Math.min(100,group.length)});
+    if(error)return alert('Төлбөр давхардах эсэхийг шалгаж чадсангүй. Дахин оролдоно уу.');
+    const selected=new Set(group.map(x=>Number(x.id)));
+    const claim=(Array.isArray(data)?data:[]).find(x=>selected.has(Number(x.booking_id)));
+    if(claim){
+      $("todayMoney").hidden=false;$("todayMoney").open=true;
+      $("todayMoneySearch").value=claim.booking_ref||claim.customer_label;
+      $("todayMoneyRefresh").click();$("todayMoney").scrollIntoView({block:'nearest'});
+      return;
+    }
+  }
   openLedForm(null);
   paymentBooking=booking;
   paymentRows=group;
@@ -3738,7 +4343,8 @@ async function saveLedger() {
   DEVICES.forEach(([k, , id]) => (patch[k] = v(id)));
 
   if (!patch.sale_date) return alert("Огноо оруулна уу.");
-  if (!patch.customer_name || !patch.phone) return alert("Үйлчлүүлэгчийн нэр, утсыг оруулна уу.");
+  const noPhoneWalkIn=paymentBooking&&!String(paymentBooking.phone||'').trim()&&paymentBooking.user_id==null&&paymentBooking.staff_id!=null&&paymentBooking.booking_kind==='standard';
+  if (!patch.customer_name || (!patch.phone&&!noPhoneWalkIn)) return alert("Үйлчлүүлэгчийн нэр, утсыг оруулна уу.");
 
   if (paymentBooking) {
     if (patch.golomt+patch.khan+patch.cash+patch.invoice+patch.barter+patch.gift_card+patch.internal_amount<=0) return alert('Төлбөрийн хэлбэрээ сонгож дүнгээ оруулна уу.');

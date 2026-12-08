@@ -28,14 +28,37 @@ const pick = (...names) => {
   return "";
 };
 
-const url = pick("SUPABASE_url", "SUPABASE_URL", "VITE_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL");
-const key = pick(
+// Cryo is still using the previous production database. These scoped aliases
+// preserve it without destroying the separately staged generic settings.
+const isVercelProduction = process.env.VERCEL_ENV === 'production';
+const liveUrl = isVercelProduction ? pick("CRYO_CURRENT_SUPABASE_URL") : "";
+const liveKey = isVercelProduction ? pick("CRYO_CURRENT_SUPABASE_ANON") : "";
+const usePinnedLive = Boolean(liveUrl || liveKey);
+if (usePinnedLive && (!liveUrl || !liveKey)) {
+  console.error("[build-config] Refusing an incomplete Cryo live-database override.");
+  process.exit(1);
+}
+const url = liveUrl || pick("SUPABASE_url", "SUPABASE_URL", "VITE_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL");
+const key = liveKey || pick(
   "SUPABASE_anon_public",
   "SUPABASE_ANON_KEY",
   "SUPABASE_ANON_PUBLIC",
   "VITE_SUPABASE_ANON_KEY",
   "NEXT_PUBLIC_SUPABASE_ANON_KEY",
 );
+
+// Protect the existing registered Cryo production database. A future DB migration
+// needs its own reconciliation and explicit update to this gate.
+if (isVercelProduction ||
+    (process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_REPOSITORY === 'ratatatatatatatatata/cryo-mongolia')) {
+  const expected = 'nbgmjcrqmzsohqnelcpz.supabase.co';
+  let actual = '';
+  try { const parsed = new URL(url); if (parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.port && parsed.pathname === '/') actual = parsed.hostname; } catch {}
+  if (actual !== expected || !key) {
+    console.error('[build-config] Refusing production build: the current Cryo database URL and browser key must be supplied.');
+    process.exit(1);
+  }
+}
 
 if (!url || !key) {
   console.warn(
@@ -45,9 +68,23 @@ if (!url || !key) {
   process.exit(0);
 }
 
+if (usePinnedLive) {
+  let claim;
+  try { claim = JSON.parse(Buffer.from(key.split('.')[1] || '', 'base64url').toString('utf8')); } catch {}
+  if (claim?.role !== 'anon' || claim?.ref !== 'nbgmjcrqmzsohqnelcpz') {
+    console.error('[build-config] Refusing a non-public or wrong-project Cryo browser credential.');
+    process.exit(1);
+  }
+  console.log('[build-config] Verified existing Cryo backend; separately staged settings preserved.');
+}
+
 /* a service_role key must never reach the browser */
 try {
   const claims = JSON.parse(Buffer.from(key.split(".")[1] || "", "base64").toString("utf8"));
+  if (claims?.ref && new URL(url).hostname !== claims.ref + '.supabase.co') {
+    console.error('[build-config] Refusing mismatched Supabase project and browser key.');
+    process.exit(1);
+  }
   if (claims && claims.role && claims.role !== "anon") {
     console.error(
       `[build-config] refusing to publish a "${claims.role}" key. Use the anon / public key.`,
@@ -68,6 +105,8 @@ window.CRYO_SUPABASE = {
   url: ${JSON.stringify(url)},
   anonKey: ${JSON.stringify(key)},
 };
+window.CRYO_ENABLE_VISIT_MONEY = ${process.env.CRYO_ENABLE_VISIT_MONEY === 'true'};
+window.CRYO_ENABLE_SHIFT_OPS = ${process.env.CRYO_ENABLE_SHIFT_OPS === 'true'};
 `;
 
 fs.writeFileSync(target, out);

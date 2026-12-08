@@ -14,6 +14,14 @@
 Сонгосон бүх үйлчилгээний нийт дүн. Төлбөрийг төвийн ажилтан шалгаж баталгаажуулна.	Total for all selected services. A staff member will verify your payment.
 Нэгдсэн захиалга илгээх →	Submit combined booking →
 Таны захиалгын хүсэлт бүртгэгдлээ.	Your booking request has been received.
+Хүсэлт бүртгэгдлээ	Booking request received
+Одоогоор цаг, төлбөр баталгаажаагүй.	Your appointment and payment have not been confirmed yet.
+Төлөвийг «Миний захиалга» хэсгээс шалгаарай.	Check the status in My bookings.
+Захиалахын тулд нэвтэрнэ үү.	Sign in to book an appointment.
+Хадгалалт баталгаажаагүй. Дахин цаг сонгохоос өмнө «Миний захиалга»-аа шалгана уу.	We could not verify the booking. Check My bookings before selecting another time.
+Төлөлт бүртгэгдсэн	Payment recorded
+Байгууллагын тооцоо хүлээгдэж байна	Organization payment pending
+Үлдэгдэл	Balance due
 Төлбөр, цагийг баталгаажуулахаар бид холбогдоно.	We will contact you to confirm payment and your appointment.
 Нууцлалын бодлого — CRYO Mongolia	Privacy policy — CRYO Mongolia
 Сүүлд шинэчилсэн: 2026 оны 9 сарын 30	Last updated: 30 September 2026
