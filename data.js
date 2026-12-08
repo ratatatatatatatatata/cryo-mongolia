@@ -56,11 +56,23 @@ window.cryoData = {
   async saveBookings(rows) {
     if (!sb) return { skipped: true };
     if (!Array.isArray(rows) || !rows.length) return { error: new Error("Захиалгын үйлчилгээ сонгоогүй") };
-    try {
-      return await sb.from("bookings").insert(rows).select("id,ref,booking_group");
-    } catch (e) {
-      return { error: e };
-    }
+    const user=rows[0]?.user_id, group=rows[0]?.booking_group;
+    if(!user||!group||rows.some(x=>x.user_id!==user||x.booking_group!==group)) return {error:new Error("Захиалахын тулд нэвтэрнэ үү")};
+    let attempted;
+    try { attempted=await sb.from("bookings").insert(rows).select("id,ref,booking_group"); }
+    catch(error){attempted={error};}
+    if(!attempted?.error && attempted?.data?.length===rows.length &&
+      rows.every(w=>attempted.data.some(x=>x.ref===w.ref&&x.booking_group===group))) return attempted;
+    // A timed-out response may have committed. Only recover one's own exact request.
+    try{
+      const read=await sb.from("bookings").select("id,ref,booking_group,user_id,service_id,starts_at,status,booking_kind")
+        .eq("user_id",user).eq("booking_group",group);
+      if(!read.error&&read.data?.length===rows.length&&rows.every(w=>read.data.some(x=>
+        x.ref===w.ref&&x.user_id===user&&x.booking_group===group&&x.status!=='cancelled'&&x.booking_kind===w.booking_kind
+        &&Number(x.service_id)===Number(w.service_id)&&Date.parse(x.starts_at)===Date.parse(w.starts_at)))) return {data:read.data,recovered:true};
+      if(!read.error&&read.data?.length) return {error:{code:"BOOKING_REVIEW",message:"Хүсэлтийн дугаараар өмнөх захиалгаа шалгана уу."}};
+    }catch{}
+    return {error:attempted?.error||{code:"BOOKING_UNKNOWN",message:"Хадгалалт баталгаажаагүй"}};
   },
 
   async saveMessage(row) {

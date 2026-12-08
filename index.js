@@ -341,6 +341,7 @@ async function doConfirm() {
   const name = document.getElementById("b_name")?.value || "";
   const phone = document.getElementById("b_phone")?.value || "";
   const userId = window.cryoAuth?.user?.id || null;
+  if (!userId) return showToast("Захиалахын тулд нэвтэрнэ үү.");
   if (!window.cryoData?.ready) {
     showToast("Захиалгын системтэй холбогдож чадсангүй");
     return goStepNum(1);
@@ -366,9 +367,12 @@ async function doConfirm() {
   try { result=await window.cryoData.saveBookings(rows); }
   catch(error) { result={error}; }
   finally { bk.saving=false; }
-  if (result?.error) {
-    const conflict = result.error.code === "23P01" || /overlap|conflict/i.test(result.error.message || "");
-    showToast(conflict ? "Энэ цаг дөнгөж захиалагдлаа. Өөр цаг сонгоно уу." : "Захиалга хадгалахад алдаа гарлаа.");
+  if (result?.error || result?.data?.length!==rows.length || !rows.every(w=>result.data.some(x=>x.ref===w.ref&&x.booking_group===ref))) {
+    const failure=result?.error||{code:"BOOKING_UNKNOWN",message:""};
+    const conflict = failure.code === "23P01";
+    if(conflict)bk.ref=null; // Definite atomic overlap rollback: a new time gets a new request.
+    showToast(conflict ? "Энэ цаг дөнгөж захиалагдлаа. Өөр цаг сонгоно уу." :
+      "Хадгалалт баталгаажаагүй. Дахин цаг сонгохоос өмнө «Миний захиалга»-аа шалгана уу.");
     goStepNum(1);
     await refreshAvailability();
     return;

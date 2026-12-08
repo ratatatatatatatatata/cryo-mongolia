@@ -347,6 +347,7 @@ function resetPasswordVisibility(inputId, buttonId) {
    MY BOOKINGS
    ══════════════════════════════════════════════════════════════ */
 async function openMine() {
+  const ident=session?.user?.id;if(!ident)return;
   $("myOverlay").classList.add("open");
   document.body.style.overflow = "hidden";
   const list = $("myList");
@@ -354,8 +355,10 @@ async function openMine() {
 
   const { data, error } = await sb
     .from("bookings")
-    .select("*")
-    .order("created_at", { ascending: false });
+    .select("id,ref,booked_date,booked_time,status,amount,booking_kind")
+    .eq("user_id",ident)
+    .order("created_at", { ascending: false }).limit(100);
+  if(session?.user?.id!==ident||!$("myOverlay").classList.contains("open"))return;
 
   if (error) {
     list.innerHTML = "";
@@ -373,6 +376,12 @@ async function openMine() {
     return;
   }
 
+  let claimById=new Map();
+  if(window.CRYO_ENABLE_VISIT_MONEY===true){
+    const tracked=await sb.rpc('cryo_my_visit_money',{p_ids:data.map(x=>x.id)});
+    if(session?.user?.id!==ident||!$("myOverlay").classList.contains("open"))return;
+    if(!tracked?.error && Array.isArray(tracked?.data)) claimById=new Map(tracked.data.map(x=>[Number(x.booking_id),x]));
+  }
   list.innerHTML = "";
   data.forEach((b) => {
     const row = document.createElement("div");
@@ -393,8 +402,14 @@ async function openMine() {
     pill.textContent = STATUS_MN[b.status] || b.status;
     const amt = document.createElement("div");
     amt.className = "my-amt";
-    amt.textContent = money(b.amount);
+    amt.textContent = b.booking_kind==="package" ? "Багцын эрхээр" : money(b.amount);
     right.append(pill, amt);
+    const paid=claimById.get(Number(b.id));
+    if(paid){
+      const pay=document.createElement('span');pay.className='auth-lead';
+      pay.textContent=Number(paid.open_amount)===0?'Төлөлт бүртгэгдсэн':paid.payer_type==='organization'?'Байгууллагын тооцоо хүлээгдэж байна':'Үлдэгдэл '+money(paid.open_amount);
+      right.append(pay);
+    }
 
     if (b.status === "pending") {
       const cancel = document.createElement("button");
