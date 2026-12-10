@@ -659,29 +659,50 @@ async function saveCustomer() {
   if (duplicate) return alert("Энэ утасны дугаартай үйлчлүүлэгч бүртгэлтэй байна.");
 
   const btn = $("cusSave");
+  if (btn.disabled) return;
   btn.disabled = true;
+  const status = $("cusSaveStatus");
+  if (status) status.textContent = "Хадгалж байна…";
+  const editId = customerEditing?.id;
   const payload = {
     full_name: fullName,
     phone,
     email: email || null,
     notes: note || null,
   };
-  const query = customerEditing
-    ? sb.from("customers").update(payload).eq("id", customerEditing.id)
-    : sb.from("customers").insert({ ...payload, source: "manual" });
-  const { data, error } = await query.select("*").single();
-  btn.disabled = false;
-  if (error) return alert("Хадгалж чадсангүй: " + error.message);
+  try {
+    const query = editId
+      ? sb.from("customers").update(payload).eq("id", editId)
+      : sb.from("customers").insert({ ...payload, source: "manual" });
+    const { data, error } = await query.select("*").single();
+    if (error || !data?.id) {
+      const message = error?.code === "23505" ? "Энэ дугаар бүртгэлтэй байна. Утсаар хайж одоо байгаа бүртгэлийг нээнэ үү."
+        : error?.code === "42501" ? "Хадгалах эрх олгогдоогүй байна. Ажилтны эрхээ шалгуулна уу."
+        : "Хадгалалт баталгаажаагүй. Утсаар хайж шалгасны дараа дахин оролдоно уу.";
+      if (status) status.textContent = message;
+      return alert(message);
+    }
 
-  if (isAdminUser() && $("cusVip") && !!data.is_vip !== $("cusVip").checked) {
-    const vip = await sb.rpc("set_vip", { p_kind: "customer", p_id: data.id, p_vip: $("cusVip").checked });
-    if (vip.error) alert("VIP төлөв хадгалж чадсангүй: " + vip.error.message);
-    else Object.assign(data, vip.data);
+    let vipFailed = false;
+    if (isAdminUser() && $("cusVip") && !!data.is_vip !== $("cusVip").checked) {
+      try {
+        const vip = await sb.rpc("set_vip", { p_kind: "customer", p_id: data.id, p_vip: $("cusVip").checked });
+        vipFailed = !!vip.error;
+        if (!vipFailed) Object.assign(data, vip.data);
+      } catch { vipFailed = true; }
+    }
+    cache.customers = [data, ...cache.customers.filter(c => Number(c.id) !== Number(data.id))];
+    $("cusSearch").value = phone;
+    closeCustomerForm();
+    renderCustomers();
+    if (status) status.textContent = vipFailed ? "Үйлчлүүлэгч хадгалагдсан. VIP төлөв хадгалагдаагүй." : "Үйлчлүүлэгч хадгалагдлаа.";
+  } catch {
+    const message = "Хадгалалтын хариу ирсэнгүй. Утсаар хайж шалгасны дараа дахин оролдоно уу.";
+    if (status) status.textContent = message;
+    alert(message);
+  } finally {
+    btn.disabled = false;
   }
-  if (customerEditing) Object.assign(cache.customers.find((c) => Number(c.id) === Number(customerEditing.id)), data);
-  else cache.customers.unshift(data);
-  closeCustomerForm();
-  renderCustomers();
 }
 
 function renderCustomers() {
@@ -1749,6 +1770,42 @@ async function loadBookingTeams() {
   select.value = previous;
 }
 
+async function readStaffBookingCustomer(name, phone) {
+  const { data, error } = await sb.from("customers").select("*").eq("phone", phone).maybeSingle();
+  if (error) throw error;
+  const nameForMatch = value => String(value || "").trim().replace(/\s+/g, " ").toLowerCase();
+  return { data, matches: !!data?.id && nameForMatch(data.full_name) === nameForMatch(name) };
+}
+
+// The database trigger registers an eligible booking atomically; this verifies its readback only.
+async function verifyStaffBookingCustomer(name, phone) {
+  const status = $("bkSavedStatus"), retry = $("bkVerifyCustomer");
+  if (!status || !retry) return;
+  const attempt = async () => {
+    retry.disabled = true;
+    status.textContent = "Цаг хадгалагдсан. Үйлчлүүлэгчийн бүртгэлийг шалгаж байна…";
+    try {
+      const { data, matches } = await readStaffBookingCustomer(name, phone);
+      if (matches) {
+        cache.customers = [data, ...cache.customers.filter(row => Number(row.id) !== Number(data.id))];
+        renderCustomers();
+        status.textContent = "Цаг болон үйлчлүүлэгчийн бүртгэл хадгалагдлаа.";
+        retry.hidden = true;
+      } else {
+        status.textContent = data?.id
+          ? "Цаг хадгалагдсан. Энэ дугаар өөр нэрээр бүртгэлтэй байна. Үйлчлүүлэгчийн жагсаалтаас шалгана уу."
+          : "Цаг хадгалагдсан. Үйлчлүүлэгчийн бүртгэл олдсонгүй. Дахин цаг захиалах хэрэггүй.";
+        retry.hidden = false;
+      }
+    } catch {
+      status.textContent = "Цаг хадгалагдсан. Үйлчлүүлэгчийн бүртгэлийг шалгаж чадсангүй. Дахин цаг захиалах хэрэггүй.";
+      retry.hidden = false;
+    } finally { retry.disabled = false; }
+  };
+  retry.onclick = attempt;
+  await attempt();
+}
+
 async function saveStaffBooking() {
   const button = $("bkNewSave"), slots = [...bkSelectedSlots];
   if (button.disabled || !slots.length) return;
@@ -1756,6 +1813,13 @@ async function saveStaffBooking() {
   const team = teamMode ? bkTeams.find(t => String(t.id) === $("bkNewTeam").value) : null;
   const name = teamMode ? team?.name : $("bkNewName").value.trim(), phone = contactless ? null : $("bkNewPhone").value.trim();
   if (!name || (!contactless&&!phone)) return alert('Үйлчлүүлэгч эсвэл багаа сонгож, холбоо барих утсаа оруулна уу.');
+  const international = $("bkNewRecipient").value === 'international';
+  const individual = !teamMode && !contactless && !international;
+  const normalized = individual ? normalizePhone(phone) : '';
+  const foreignDigits = international ? phone.replace(/[ ()-]/g, '') : '';
+  if (international && (!/^\+[1-9]\d{8,14}$/.test(foreignDigits) || foreignDigits.startsWith('+976'))) return alert('Гадаад утсыг улсын кодтой (+…) оруулна уу. Монгол дугаарт «Нэг үйлчлүүлэгч»-ийг сонгоно уу.');
+  if (individual && normalized.length !== 8) return alert('Үйлчлүүлэгчийн утсыг 8 оронтой оруулна уу. Утасгүй бол «Утасгүй шууд ирсэн хүн»-ийг сонгоно уу.');
+  if (individual && name.length > 160) return alert('Үйлчлүүлэгчийн нэр 160 тэмдэгтээс уртгүй байна.');
   const employee = bookingEmployee()||(contactless&&isAdminUser()?cache.staff.find(x=>x.active&&Number(x.id)===Number($("todayIntakeActor")?.value)):null);
   if ((isSharedStaffAccount()||contactless) && !employee) return alert('Бүртгэх ажилтны нэрээ сонгоно уу.');
   if (contactless && slots.some(x=>x.startsAt.slice(0,10)!==bookingDateToday())) return alert('Утасгүй шууд ирэлтийг зөвхөн өнөөдөр бүртгэнэ.');
@@ -1771,7 +1835,7 @@ async function saveStaffBooking() {
     const group = crypto.randomUUID();
     // One insert statement: a conflict rolls back every selected slot.
     const { data, error } = await sb.from('bookings').insert(slots.map(slot => ({
-      ref: slot.ref, booking_group: group, customer_name: teamMode ? `Баг: ${name}` : name, phone,
+      ref: slot.ref, booking_group: group, customer_name: teamMode ? `Баг: ${name}` : name, phone: international ? foreignDigits : individual ? normalized : phone,
       team_id: team?.id || null, service_id: slot.serviceId, starts_at: slot.startsAt,
       booking_kind: contactless ? "standard" : $("bkNewKind").value, status: 'confirmed', amount: 0, deposit: 0,
       staff_id: employee?.id || null, user_id: null,
@@ -1786,10 +1850,14 @@ async function saveStaffBooking() {
     if(todays && $("todaySearch")){ $("todaySearch").value=todays.ref||phone; }
     renderBookingSelection(); renderBookings(); renderOverview();
     if(todays && $("todaySearch")){ $("todaySearch").focus?.(); $("todayDesk")?.scrollIntoView?.({block:'start'}); }
-    if(!teamMode&&!contactless&&normalizePhone(phone).length===8)ensureCustomer(name,phone).then(()=>refreshCustomers()).catch(()=>{});
-    else refreshCustomers();
+    if (individual) await verifyStaffBookingCustomer(name, normalized);
+    else {
+      const status = $("bkSavedStatus"), retry = $("bkVerifyCustomer");
+      if (status) status.textContent = teamMode ? "Багийн цаг хадгалагдлаа." : international ? "Цаг хадгалагдлаа. Гадаад дугаар цагаар хадгалагдсан; үйлчлүүлэгчийн үндсэн жагсаалтад нэмэгдээгүй." : "Утасгүй ирэлтийн цаг хадгалагдлаа.";
+      if (retry) { retry.onclick = null; retry.hidden = true; }
+    }
   } catch (error) {
-    $("bkNewStatus").textContent = error.code === '23P01' ? 'Сонгосон цагийн аль нэг нь захиалагдсан эсвэл давхцсан байна. Аль ч цаг хадгалагдаагүй. Сонголтоо засна уу.' : 'Хадгалж чадсангүй: ' + error.message;
+    $("bkNewStatus").textContent = error.code === '23P01' ? 'Сонгосон цагийн аль нэг нь захиалагдсан эсвэл давхцсан байна. Аль ч цаг хадгалагдаагүй. Сонголтоо засна уу.' : 'Хадгалалт баталгаажаагүй. Дахин оролдохоос өмнө цагийн жагсаалтаас шалгана уу.';
     const refreshed = await fetchAll(() => sb.from('bookings').select('*').order('id'));
     if (!refreshed.error) { cache.bookings = refreshed.data || []; renderBookings(); }
   } finally { button.disabled = false; }
@@ -5468,15 +5536,16 @@ function asstSlot(service, day, time, except = null) {
 }
 
 /* the same insert the booking form makes, for one slot */
-async function asstSaveBooking({ name, phone, service, day, time, known, kind }) {
+async function asstSaveBooking({ name, phone, service, day, time, kind }) {
   asstDraft = null;
   if (!staffCanChange(day)) return asstBad("Ажилтан зөвхөн өнөөдөр, маргаашийн цагт захиалга бүртгэнэ.");
   const who = asstEmployee();
   if (!who.ok) return;
-  if (!known && phone) ensureCustomer(name, phone).catch(() => {});
+  const normalized = normalizePhone(phone);
+  if (normalized.length !== 8 || name.trim().length > 160) return asstBad("Үйлчлүүлэгчийн нэр болон Монголын 8 оронтой утсыг шалгана уу.");
   try {
     const { data, error } = await sb.from("bookings").insert({
-      ref: "STAFF-" + crypto.randomUUID(), booking_group: crypto.randomUUID(), customer_name: name, phone,
+      ref: "STAFF-" + crypto.randomUUID(), booking_group: crypto.randomUUID(), customer_name: name, phone: normalized,
       team_id: null, service_id: service.id, starts_at: `${day}T${time}:00+08:00`,
       booking_kind: kind, status: "confirmed", amount: 0, deposit: 0,
       staff_id: who.employee?.id || null, user_id: null,
@@ -5487,8 +5556,16 @@ async function asstSaveBooking({ name, phone, service, day, time, known, kind })
     cache.bookings = [...data, ...cache.bookings.filter((row) => !ids.has(row.id))];
     renderBookings();
     renderOverview();
-    refreshCustomers();
-    asstSay(`Бүртгэлээ: ${name} · ${service.name} · ${day} ${time}`, { tone: "ok" });
+    const saved = `Цаг хадгалагдлаа: ${name} · ${service.name} · ${day} ${time}`;
+    let verified;
+    try { verified = await readStaffBookingCustomer(name, normalized); } catch { /* booking was already committed */ }
+    if (!verified?.matches) {
+      asstBad(saved + ". Харилцагчийн бүртгэл баталгаажаагүй. Үйлчлүүлэгчийн жагсаалтаас шалгана уу; дахин цаг захиалах хэрэггүй.");
+      return;
+    }
+    cache.customers = [verified.data, ...cache.customers.filter(c => Number(c.id) !== Number(verified.data.id))];
+    renderCustomers();
+    asstSay(saved + ". Үйлчлүүлэгчийн бүртгэл баталгаажлаа.", { tone: "ok" });
   } catch (error) {
     asstBad(error.code === "23P01" ? "Энэ цагийг яг одоо өөр хүн авчихлаа. Захиалга хадгалагдаагүй — өөр цаг сонгоно уу." : "Хадгалж чадсангүй: " + error.message);
     const refreshed = await fetchAll(() => sb.from("bookings").select("*").order("id"));
