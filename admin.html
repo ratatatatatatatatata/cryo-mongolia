@@ -97,7 +97,7 @@
     <button class="nav-item" data-view="reports" id="navReports"><span class="ic">₮</span> Борлуулалт, тайлан</button>
     <button class="nav-item" data-view="ledger" id="navLedger" style="display:none"><span class="ic">₮</span> Борлуулалтын бүртгэл</button>
     <button class="nav-item" data-view="expenses" id="navExpenses"><span class="ic">▽</span> Зардал</button>
-    <button class="nav-item" data-view="bookings" id="navBookings"><span class="ic">▤</span> Захиалга</button>
+    <button class="nav-item" data-view="bookings" id="navBookings"><span class="ic">▤</span> Өнөөдөр, захиалга</button>
     <button class="nav-item" data-view="messages" id="navMessages"><span class="ic">✉</span> Хүсэлт</button>
     <button class="nav-item" data-view="services" id="navServices"><span class="ic">✦</span> Үйлчилгээ, үнэ</button>
     <button class="nav-item" data-view="packages" id="navPackages"><span class="ic">◎</span> Багц</button>
@@ -663,25 +663,30 @@
     <section class="view" data-panel="bookings">
       <div class="page-head">
         <div>
-          <div class="page-title">Захиалга</div>
-          <div class="page-sub">Төлөв солих, дэлгэрэнгүй харах</div>
+          <div class="page-title">Өнөөдрийн үйлчилгээ</div>
+          <div class="page-sub">Цаг → ирсэн → үйлчилгээ → төлбөр</div>
         </div>
-        <div class="filters" id="bkFilters">
-          <select class="ctl sm" id="bkDevice" aria-label="Төхөөрөмжөөр шүүх" hidden><option value="all">Бүх төхөөрөмж</option></select>
-          <button class="chip-btn on" data-status="all">Бүгд</button>
-          <button class="chip-btn" data-status="pending">Хүлээгдэж буй</button>
-          <button class="chip-btn" data-status="confirmed">Баталгаажсан</button>
-          <button class="chip-btn" data-status="done">Биелсэн</button>
-          <button class="chip-btn" data-status="cancelled">Цуцалсан</button>
-        </div>
+
       </div>
       <section class="panel" id="todayDesk" aria-labelledby="todayDeskTitle">
-        <div class="panel-title" id="todayDeskTitle">Өнөөдөр</div>
-        <p class="page-sub">Үйлчлүүлэгчээ олоод, үйлчилгээг дуусгах эсвэл төлбөр бүртгээрэй.</p>
+        <div class="reception-head">
+          <div><h2 id="todayDeskTitle">Хүлээн авах</h2><p class="page-sub" id="todayDate"></p></div>
+          <div class="reception-actions">
+            <button id="todayNewBooking" type="button" class="btn-sm primary">+ Цаг захиалах</button>
+            <button id="todayWalkIn" type="button" class="btn-sm ghost">Утасгүй ирсэн хүн</button>
+          </div>
+        </div>
+        <div class="reception-filters" id="todayStages" role="group" aria-label="Өнөөдрийн ирэлт шүүх">
+          <button type="button" class="chip-btn on" data-stage="all" aria-pressed="true">Бүгд <span></span></button>
+          <button type="button" class="chip-btn" data-stage="waiting" aria-pressed="false">Ирэх <span></span></button>
+          <button type="button" class="chip-btn" data-stage="service" aria-pressed="false">Үйлчилгээ <span></span></button>
+          <button type="button" class="chip-btn" data-stage="payment" aria-pressed="false">Төлбөр үлдсэн <span></span></button>
+          <button type="button" class="chip-btn" data-stage="done" aria-pressed="false">Дууссан <span></span></button>
+        </div>
         <div class="field today-search"><label for="todaySearch">Нэр, утас эсвэл захиалгын дугаар</label><input class="ctl" id="todaySearch" autocomplete="off" type="search"></div>
         <p class="page-sub" id="todayFeedback" role="status" aria-live="polite"></p>
+        <button id="todayRetry" type="button" class="btn-sm ghost" hidden>Өнөөдрийн цагийг дахин унших</button>
         <label id="todayIntakeActorField" hidden>Хүлээн авах ажилтан <select id="todayIntakeActor" class="ctl sm"></select></label>
-        <button id="todayWalkIn" type="button" class="btn-sm ghost">Шууд ирсэн хүнийг бүртгэх</button>
         <div id="todayList"></div>
         <details id="todayClose" hidden><summary>Өдрийн мөнгөн бүртгэл</summary>
           <p id="todayCash"></p><p class="page-sub" id="todayNonCash"></p><p class="page-sub" id="todayReceivableClose"></p>
@@ -717,8 +722,8 @@
           <details><summary>Хадгалсан бичлэг, асуудлын түүх</summary><div id="cryoOpsLog"></div></details>
         </details>
       </section>
-      <div class="panel">
-        <div class="panel-title">Төхөөрөмж сонгох</div>
+      <div class="panel" id="bkSchedulePanel">
+        <div class="panel-title" id="bkScheduleTitle" tabindex="-1">Шинэ цаг: төхөөрөмж, өдөр, сул цаг сонгоно</div>
         <div class="booking-device-tabs" id="bkDeviceTabs"></div>
         <div class="form-grid">
           <div class="field"><label for="bkFromDate">Захиалга шүүх — эхлэх өдөр</label><input class="ctl" type="date" id="bkFromDate"></div>
@@ -746,6 +751,16 @@
         <div class="form-actions"><button class="btn-sm primary" id="bkNewSave">Захиалга бүртгэх</button><button class="btn-sm ghost" id="bkNewCancel">Болих</button><span id="bkNewStatus" role="status"></span></div>
       </div>
       <div id="bookingPaymentHost"></div>
+      <div class="panel-head"><div class="panel-title">Цагийн дэлгэрэнгүй жагсаалт</div>
+        <div class="filters" id="bkFilters">
+          <select class="ctl sm" id="bkDevice" aria-label="Төхөөрөмжөөр шүүх" hidden><option value="all">Бүх төхөөрөмж</option></select>
+          <button class="chip-btn on" data-status="all">Бүгд</button>
+          <button class="chip-btn" data-status="pending">Хүлээгдэж буй</button>
+          <button class="chip-btn" data-status="confirmed">Баталгаажсан</button>
+          <button class="chip-btn" data-status="done">Биелсэн</button>
+          <button class="chip-btn" data-status="cancelled">Цуцалсан</button>
+        </div>
+      </div>
       <div class="panel" style="padding:0;overflow:hidden;">
         <div class="tbl-wrap"><table class="tbl">
           <thead><tr>
