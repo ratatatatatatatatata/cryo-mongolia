@@ -1295,7 +1295,7 @@ function renderTodayDesk({listOnly=false}={}) {
   const firms=cache.staff.filter(s=>s.active);
   const rowList=[...grouped.values()].map(g=>g.sort((a,b)=>String(a.starts_at).localeCompare(String(b.starts_at))));
   rowList.sort((a,b)=>String(a[0].starts_at).localeCompare(String(b[0].starts_at)));
-  const stageLabels={waiting:"Ирэх",service:"Үйлчилгээ хүлээж буй",payment:"Төлбөр үлдсэн",done:"Дууссан"};
+  const stageLabels={waiting:"Ирэх",service:"Үйлчилгээ хүлээж буй",payment:"Төлбөр шалгах",done:"Дууссан"};
   if(stages)stages.querySelectorAll('[data-stage]').forEach(button=>{
     const stage=button.dataset.stage;
     button.querySelector('span').textContent=String(stage==="all"?rowList.length:rowList.filter(group=>todayVisitStage(group,todayClaims)===stage).length);
