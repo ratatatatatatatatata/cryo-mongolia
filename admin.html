@@ -209,6 +209,7 @@
         </div>
       </div>
 
+      <p class="page-sub" id="cusSaveStatus" role="status" aria-live="polite"></p>
       <div class="panel" id="cusForm" style="display:none;">
         <div class="panel-head">
           <div class="panel-title" id="cusFormTitle">Шинэ үйлчлүүлэгч</div>
@@ -728,11 +729,13 @@
         <p class="page-sub" id="bkScheduleHint">Төхөөрөмж дээр дарж цагуудыг харна уу.</p>
         <div class="booking-slot-grid" id="bkScheduleSlots"></div>
       </div>
+      <p class="page-sub" id="bkSavedStatus" role="status" aria-live="polite"></p>
+      <button type="button" class="btn-sm ghost" id="bkVerifyCustomer" hidden>Үйлчлүүлэгчийн бүртгэлийг дахин шалгах</button>
       <div class="panel" id="bkNewForm" hidden>
         <div class="panel-head"><div class="panel-title" id="bkNewTitle">Сул цагт захиалга бүртгэх</div></div>
         <div class="booking-device-tabs" id="bkSelectedTimes"></div>
         <div class="form-grid">
-          <div class="field"><label for="bkNewRecipient">Хэнд захиалах вэ?</label><select class="ctl" id="bkNewRecipient"><option value="person">Нэг үйлчлүүлэгч</option><option value="team">Спортын баг</option><option value="walk_in">Утасгүй шууд ирсэн хүн</option></select></div>
+          <div class="field"><label for="bkNewRecipient">Хэнд захиалах вэ?</label><select class="ctl" id="bkNewRecipient"><option value="person">Нэг үйлчлүүлэгч</option><option value="international">Гадаад дугаартай үйлчлүүлэгч</option><option value="team">Спортын баг</option><option value="walk_in">Утасгүй шууд ирсэн хүн</option></select></div>
           <div class="field" id="bkNewTeamField" hidden><label for="bkNewTeam">Спортын баг *</label><select class="ctl" id="bkNewTeam"><option value="">Багаа сонгоно уу</option></select></div>
           <div class="field"><label for="bkNewName">Үйлчлүүлэгчийн нэр *</label><input class="ctl" id="bkNewName" maxlength="200" autocomplete="off"></div>
           <div class="field" id="bkNewPhoneField"><label for="bkNewPhone">Утас *</label><input class="ctl" id="bkNewPhone" type="tel" maxlength="30"></div>
