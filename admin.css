@@ -448,3 +448,20 @@ tr.review td{background:rgba(255,180,80,.05)}
 .today-tender{display:flex;gap:.5rem;align-items:end;flex-wrap:wrap;margin:.5rem 0}.today-tender label{flex:1 1 8rem}.today-tender input{display:block;width:100%} #todayMoney,#todayClose{margin-top:.75rem}
 
 #todayOps{margin-top:.75rem} #todayOps details{margin:.55rem 0}.ops-zone h4{margin:.45rem 0}.ops-zone form{display:flex;gap:.4rem;flex-wrap:wrap}.ops-zone .today-visit{align-items:center}
+
+/* Reception: stage and next action remain readable at phone width. */
+.reception-head,.reception-actions,.reception-filters{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.reception-head{justify-content:space-between;margin:0 0 .9rem}
+.reception-head h2{margin:0;font-size:1.35rem}
+.reception-actions button,.reception-filters button{min-height:44px}
+.reception-filters{margin-bottom:.9rem}
+.reception-filters span{margin-left:.25rem;font-weight:700}
+.reception-visit{padding:.85rem 0}
+.reception-badge{display:table;margin-bottom:.35rem;padding:.2rem .5rem;border-radius:6px;font-size:.78rem;font-weight:700;color:#123d35;background:#dcefe9}
+.reception-visit[data-stage="waiting"] .reception-badge{color:#193955;background:#e1ecfa}
+.reception-visit[data-stage="payment"] .reception-badge{color:#633710;background:#fae9d3}
+.reception-visit[data-stage="done"] .reception-badge{color:#3b4650;background:#eaf0f3}
+.reception-next summary{padding:.55rem 0}
+@media(max-width:640px){.reception-head{align-items:flex-start}.reception-actions{width:100%}.reception-visit .today-visit-actions{width:100%}}
+
+#bkNewForm .field[hidden], .reception-filters[hidden]{display:none}

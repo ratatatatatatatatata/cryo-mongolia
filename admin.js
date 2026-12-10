@@ -71,6 +71,8 @@ let bkSelectedSlots = [];
 let bkFrom = '', bkTo = ''; // applied only when «Шүүх» is pressed
 let bkSubService = {}; // calendar id → chosen treatment id
 let bkTeams = [];
+let todayStage = "all";
+let bookingsLoadState = "loading";
 let cpkSearch = "";
 let cpkStatus = "all";
 let cpkPkg = "all";
@@ -255,9 +257,11 @@ async function route() {
   else $("navReports").parentElement.insertBefore($("navReports"), $("navLedger"));
 
   if (!isAdmin) {
-    switchView("reports");
+    switchView("bookings");
   }
 
+  bookingsLoadState = "loading";
+  renderTodayDesk();
   await loadAll();
   setupBookingRealtime();
   setupAttendanceRealtime();
@@ -270,6 +274,7 @@ function setupBookingRealtime() {
     .on("postgres_changes", { event: "*", schema: "public", table: "booking_blocks" }, async () => {
       const result = await fetchAll(() => sb.from("bookings").select("*").order("created_at", { ascending: false }).order("id", { ascending: false }));
       if (!result.error) {
+        bookingsLoadState = "ready";
         cache.bookings = result.data || [];
         const salesResult=await fetchAll(() => sb.from('sales').select('*').is('archived_at',null).order('id'));
         if (!salesResult.error) { cache.sales=salesResult.data || []; renderReports(); renderLedger(); }
@@ -460,7 +465,8 @@ async function loadAll() {
   }
 
   const res = await Promise.all(jobs.map((job) => fetchAll(job)));
-  cache.bookings = res[0].data || [];
+  bookingsLoadState = res[0].error ? "error" : "ready";
+  if (!res[0].error) cache.bookings = res[0].data || [];
   cache.messages = res[1].data || [];
   cache.services = res[2].data || [];
   cache.packages = res[3].data || [];
@@ -1177,34 +1183,91 @@ function renderCryoOps(){
  host.ontoggle=()=>{if(host.open)load();};
 }
 
-function renderTodayDesk() {
+function todayVisitStage(group, claims) {
+  const unfinished = group.filter(row => row.status === "pending" || row.status === "confirmed");
+  if (unfinished.some(row => row.arrived_at)) return "service";
+  if (unfinished.length) return "waiting";
+  if (group.some(row => {
+    const claim = claims.get(Number(row.id));
+    return claim ? Number(claim.open_amount) > 0 : row.status === "done" && row.booking_kind !== "package" && row.payment_status !== "paid";
+  })) return "payment";
+  return "done";
+}
+
+function startTodayBooking(mode) {
+  const note = $("todayFeedback"), date = $("bkScheduleDate"), recipient = $("bkNewRecipient");
+  if (bookingsLoadState !== "ready") return;
+  if (isSharedStaffAccount() && !bookingEmployee()) {
+    note.textContent = "Эхлээд бүртгэх ажилтнаа сонгоно уу.";
+    $("sharedStaffSelect")?.focus();
+    return;
+  }
+  if (bkSelectedSlots.length) {
+    note.textContent = "Өмнөх цагийн сонголт хадгалагдаагүй. Эхлээд бүртгэх эсвэл болихыг сонгоно уу.";
+    $("bkNewForm")?.scrollIntoView({block:"start"});
+    $("bkNewSave")?.focus();
+    return;
+  }
+  date.value = bookingDateToday();
+  recipient.value = mode;
+  renderBookingSelection();
+  renderBookingSchedule();
+  $("bkSchedulePanel")?.scrollIntoView({block:"start"});
+  $("bkScheduleTitle")?.focus({preventScroll:true});
+}
+
+function renderTodayDesk({listOnly=false}={}) {
   const root=$("todayDesk"), list=$("todayList"), search=$("todaySearch"), note=$("todayFeedback");
   if (!root || !list || !search || !note) return;
-  if (!search.dataset.ready) { search.dataset.ready='1'; search.addEventListener('input',renderTodayDesk); }
-  renderCryoOps();
-  $("todayMoney").hidden=!todayFinanceEnabled();
-  if(todayFinanceEnabled())renderTodayMoney();
-  list.replaceChildren();
+  const stages=$("todayStages"), retry=$("todayRetry"), fresh=$("todayNewBooking"), walkIn=$("todayWalkIn");
+  if (!search.dataset.ready) {
+    search.dataset.ready='1';
+    search.addEventListener('input',()=>renderTodayDesk({listOnly:true}));
+    stages?.addEventListener('click',event=>{
+      const target=event.target.closest('[data-stage]'); if(!target)return;
+      todayStage=target.dataset.stage; renderTodayDesk({listOnly:true});
+    });
+    if(fresh)fresh.onclick=()=>startTodayBooking("person");
+    if(walkIn)walkIn.onclick=()=>startTodayBooking("walk_in");
+    if(retry)retry.onclick=async()=>{
+      retry.disabled=true;
+      try {
+        const result=await fetchAll(()=>sb.from("bookings").select("*").order("id"));
+        if(result.error) throw result.error;
+        cache.bookings=result.data||[]; bookingsLoadState="ready"; note.textContent="";
+        renderBookings();renderOverview();
+      } catch { note.textContent="Цагийн жагсаалт уншигдсангүй. Түр хүлээгээд дахин оролдоно уу."; }
+      finally { retry.disabled=false; }
+    };
+  }
   const intakeActor=$("todayIntakeActor");
-  if(intakeActor){
-    const fallback=isAdminUser()&&!bookingEmployee();
-    $("todayIntakeActorField").hidden=!fallback;
-    if(fallback){
-      const before=intakeActor.value;
-      intakeActor.replaceChildren(new Option('Сонгох',''));
-      cache.staff.filter(x=>x.active).forEach(x=>intakeActor.add(new Option(x.name,String(x.id))));
-      intakeActor.value=before;
+  if(!listOnly){
+    renderCryoOps();
+    $("todayMoney").hidden=!todayFinanceEnabled();
+    if(todayFinanceEnabled())renderTodayMoney();
+    if(intakeActor){
+      const fallback=isAdminUser()&&!bookingEmployee();
+      $("todayIntakeActorField").hidden=!fallback;
+      if(fallback){
+        const before=intakeActor.value;
+        intakeActor.replaceChildren(new Option('Сонгох',''));
+        cache.staff.filter(x=>x.active).forEach(x=>intakeActor.add(new Option(x.name,String(x.id))));
+        intakeActor.value=before;
+      }
     }
   }
-  const walkIn=$("todayWalkIn");
-  if(walkIn)walkIn.onclick=()=>{
-    if(!isAdminUser()&&!bookingEmployee()){note.textContent='Бүртгэх ажилтнаа сонгоно уу.';return;}
-    $("bkScheduleDate").value=bookingDateToday();
-    renderBookingSchedule();
-    $("bkScheduleDate").focus();$("bkScheduleDate").scrollIntoView({block:'center'});
-    note.textContent='Үйлчилгээ болон сул цагаа сонгоод, нэр утсыг нэг удаа бүртгэнэ.';
-  };
-  const today=bookingDateToday(), slots=cache.bookings.filter(b=>b.booked_date===today && b.status!=='cancelled');
+  if(fresh)fresh.disabled=bookingsLoadState!=="ready";
+  if(walkIn)walkIn.disabled=bookingsLoadState!=="ready";
+  if(retry)retry.hidden=bookingsLoadState!=="error";
+  list.replaceChildren();
+  const today=bookingDateToday();
+  if($("todayDate"))$("todayDate").textContent=today.replaceAll('-','.');
+  if(bookingsLoadState!=="ready"){
+    const state=document.createElement('p');state.className='page-sub';state.textContent=bookingsLoadState==="loading"?"Өнөөдрийн цагийг уншиж байна…":"Өнөөдрийн цагийг уншиж чадсангүй. Дахин унших товчийг дарна уу.";
+    list.append(state);if(stages)stages.hidden=true;return;
+  }
+  if(stages)stages.hidden=false;
+  const slots=cache.bookings.filter(b=>b.booked_date===today && b.status!=='cancelled');
   const grouped=new Map();
   for (const b of slots) {
     const key=b.booking_group ? JSON.stringify([b.booking_group,b.team_id??null,nameKey(b.customer_name),normalizePhone(b.phone)]) : 'slot:'+b.id;
@@ -1212,7 +1275,7 @@ function renderTodayDesk() {
     grouped.get(key).push(b);
   }
   const close=$("todayClose");
-  if(close && isAdminUser()){
+  if(!listOnly && close && isAdminUser()){
     close.hidden=false;
     const ledger=cache.sales.filter(x=>x.sale_date===today&&!x.archived_at&&isReportableSale(x));
     const sum=field=>ledger.reduce((n,r)=>n+(Number(r[field])||0),0);
@@ -1227,18 +1290,26 @@ function renderTodayDesk() {
     close.ontoggle=refreshClose;
     if(close.open)void refreshClose();
     $("todayNonCash").textContent=[['Нэхэмжлэх',sum('invoice')],['Бартер',sum('barter')],['Дотоод',sum('internal_amount')]].map(([k,v])=>k+' '+money(v)).join(' · ')+' · Банкны хуулгаар тулгаагүй ERP дүн';
-  } else if(close) close.hidden=true;
+  } else if(!listOnly && close) close.hidden=true;
   const q=search.value.trim(), phone=normalizePhone(q);
   const firms=cache.staff.filter(s=>s.active);
   const rowList=[...grouped.values()].map(g=>g.sort((a,b)=>String(a.starts_at).localeCompare(String(b.starts_at))));
   rowList.sort((a,b)=>String(a[0].starts_at).localeCompare(String(b[0].starts_at)));
+  const stageLabels={waiting:"Ирэх",service:"Үйлчилгээ хүлээж буй",payment:"Төлбөр шалгах",done:"Дууссан"};
+  if(stages)stages.querySelectorAll('[data-stage]').forEach(button=>{
+    const stage=button.dataset.stage;
+    button.querySelector('span').textContent=String(stage==="all"?rowList.length:rowList.filter(group=>todayVisitStage(group,todayClaims)===stage).length);
+    button.classList.toggle('on',stage===todayStage);button.setAttribute('aria-pressed',String(stage===todayStage));
+  });
   const mk=(tag,t,cl)=>{const x=document.createElement(tag);x.textContent=t;if(cl)x.className=cl;return x;};
   const btn=(t,click)=>{const x=mk('button',t,'btn-sm ghost');x.type='button';x.onclick=click;return x;};
   for (const group of rowList) {
-    const b=group[0], who=b.customer_name||'Нэргүй';
+    const b=group[0], who=b.customer_name||'Нэргүй', stage=todayVisitStage(group,todayClaims);
+    if(todayStage!=='all'&&stage!==todayStage)continue;
     const refMatch=group.some(x=>[x.ref,x.booking_group].some(v=>String(v||'').toLowerCase().includes(q.toLowerCase())));
     if(q && !refMatch && !matchesName(who,q) && !(phone && normalizePhone(b.phone).includes(phone))) continue;
-    const card=mk('article','','today-visit'), h=mk('div','','today-visit-body');
+    const card=mk('article','','today-visit reception-visit'), h=mk('div','','today-visit-body');
+    card.dataset.stage=stage; h.append(mk('span',stageLabels[stage],'reception-badge'));
     h.append(mk('strong', [b.booked_time,who].filter(Boolean).join(' · ')),
       mk('div', bookingUsage(group,cache.services).label || group.map(x=>x.service||'Үйлчилгээ').join(' + '),'page-sub'));
     const actions=mk('div','','today-visit-actions');
@@ -1261,10 +1332,16 @@ function renderTodayDesk() {
           note.textContent='Ирснийг бүртгэлээ. Мөнгө, багцын эрх өөрчлөгдөөгүй.';
         }catch(error){note.textContent=error.message||'Ирснийг хадгалж чадсангүй.';accept.disabled=false;}
       });
-      actions.append(accept);
+      accept.className="btn-sm primary"; actions.append(accept);
     }
     h.append(mk('span',[confirmed.length ? confirmed.length+' баталгаажсан':'', group.length-confirmed.length-pending>0 ? group.length-confirmed.length-pending+' дууссан':'',pending ? pending+' хүлээгдэж буй':''].filter(Boolean).join(' · '),'page-sub'));
-    if(unpaid.length) actions.append(btn('Төлбөр бүртгэх',()=>openBookingPayment(unpaid[0],unpaid)));
+    if(unpaid.length) {
+      const pay=btn('Төлбөр бүртгэх',()=>openBookingPayment(unpaid[0],unpaid));
+      if(stage==='payment')pay.className='btn-sm primary';
+      if(stage==='waiting'){
+        const advance=document.createElement('details');advance.append(mk('summary','Урьдчилгаа / төлбөр'),pay);actions.append(advance);
+      }else actions.append(pay);
+    }
     if(olderClaim) actions.append(btn(olderClaim.open_amount>0?'Авлага '+money(olderClaim.open_amount):'Авлага төлөгдсөн',()=>{
       $("todayMoney").open=true; $("todayMoneySearch").value=olderClaim.booking_ref||who;
       $("todayMoneyRefresh").click(); $("todayMoney").scrollIntoView({block:'nearest'});
@@ -1345,7 +1422,8 @@ function renderTodayDesk() {
       actions.append(receipt);
     }
     if(confirmed.length) {
-      const details=document.createElement('details'), s=mk('summary','Үйлчилгээ дуусгах');
+      const details=document.createElement('details'), s=mk('summary',stage==='waiting'?'Ирэлтгүйгээр дуусгах':'Үйлчилгээ дуусгах');
+      if(stage==='service')details.className='reception-next';
       const box=mk('div','','today-visit-actions'), pick=document.createElement('select');
       pick.className='ctl sm';pick.setAttribute('aria-label','Үйлчилгээ үзүүлсэн ажилтан');
       pick.append(new Option('Ажилтан сонгох',''));for(const staff of firms)pick.append(new Option(staff.name,String(staff.id)));
@@ -1393,6 +1471,7 @@ function renderTodayDesk() {
         if(!pick.value){note.textContent='Үйлчилгээ үзүүлсэн ажилтнаа сонгоно уу.';pick.focus();return;}
         if(!employee&&!isAdminUser()){note.textContent='Бүртгэх ажилтны нэрээ сонгоно уу.';return;}
         if(unresolved.length&&!packageSelect.value){packagesStatus.textContent='Эрх хасахын тулд баталгаатай багц сонгоно уу.';return;}
+        if(stage==='waiting'&&!confirm('Ирэлт бүртгэгдээгүй байна. Үйлчилгээг өмнө нь хийсэн бол дууссанаар бүртгэнэ үү.'))return;
         finish.disabled=true;pick.disabled=true;packageSelect.disabled=true;
         try{
           const {data,error}=await sb.rpc('complete_cryo_visit',{p_ids:confirmed.map(x=>x.id),p_actor:employee?.id||null,p_provider:Number(pick.value),...(unresolved.length?{p_contract:Number(packageSelect.value)}:{}),...(overrides.open ? {p_providers:Object.fromEntries([...providersBySlot].filter(([,select])=>select.value).map(([id,select])=>[id,Number(select.value)]))} : {})});
@@ -1441,7 +1520,7 @@ function renderTodayDesk() {
     }
     card.append(h,actions);list.append(card);
   }
-  if(!list.children.length)list.append(mk('p',q?'Тохирох захиалга алга.':'Өнөөдөр захиалга алга.','page-sub'));
+  if(!list.children.length)list.append(mk('p',q?'Хайлт, шүүлтэд тохирох захиалга алга.':todayStage!=='all'?'Энэ төлөвт ирэлт алга.':'Өнөөдөр захиалга алга.','page-sub'));
 }
 
 function renderBookings() {
@@ -1702,6 +1781,10 @@ function renderBookingSchedule() {
   }
   const step = service ? Math.max(30, CryoSchedule.blockedMinutes(service.duration_minutes)) : 30;
   $("bkScheduleHint").textContent = service ? `${service.name} · ${service.duration_minutes} минут · цаг ${step} минутын зайтай. Нэг буюу олон сул цаг сонгоно уу. Төхөөрөмж, өдөр солиход сонголт хадгалагдана.` : 'Төхөөрөмж дээр дарж цагуудыг харна уу.';
+  if (typeof bookingsLoadState !== "undefined" && bookingsLoadState !== "ready") {
+    $("bkScheduleHint").textContent = "Цагийн жагсаалтыг уншиж дуустал сул цаг харуулахгүй.";
+    return;
+  }
   if (!service || !date.value) return;
   const duration = Number(service.duration_minutes) || 30;
   const bookings = cache.bookings.filter(row => bookingCalendar(row) === Number(calendar.id) && row.status !== 'cancelled');
@@ -1808,7 +1891,7 @@ async function verifyStaffBookingCustomer(name, phone) {
 
 async function saveStaffBooking() {
   const button = $("bkNewSave"), slots = [...bkSelectedSlots];
-  if (button.disabled || !slots.length) return;
+  if (button.disabled || !slots.length || (typeof bookingsLoadState !== "undefined" && bookingsLoadState !== "ready")) return;
   const teamMode = $("bkNewRecipient").value === 'team', contactless = $("bkNewRecipient").value === 'walk_in';
   const team = teamMode ? bkTeams.find(t => String(t.id) === $("bkNewTeam").value) : null;
   const name = teamMode ? team?.name : $("bkNewName").value.trim(), phone = contactless ? null : $("bkNewPhone").value.trim();
@@ -1847,7 +1930,7 @@ async function saveStaffBooking() {
     bkSelectedSlots = [];
     ['bkNewName','bkNewPhone','bkNewNote'].forEach(id => { $(id).value = ''; });
     const todays=data.find(x=>x.booked_date===bookingDateToday());
-    if(todays && $("todaySearch")){ $("todaySearch").value=todays.ref||phone; }
+    if(todays && $("todaySearch")){ if(typeof todayStage!=="undefined")todayStage="all"; $("todaySearch").value=todays.ref||phone; }
     renderBookingSelection(); renderBookings(); renderOverview();
     if(todays && $("todaySearch")){ $("todaySearch").focus?.(); $("todayDesk")?.scrollIntoView?.({block:'start'}); }
     if (individual) await verifyStaffBookingCustomer(name, normalized);
