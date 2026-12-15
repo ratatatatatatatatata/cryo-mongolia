@@ -259,11 +259,13 @@
         <div style="display:flex;gap:9px;flex-wrap:wrap;">
           <button class="btn-sm primary" id="repSales">+ Борлуулалт бүртгэх</button>
           <button class="btn-sm primary" id="xiOpen" aria-controls="extraIncomePanel" aria-expanded="false">+ Нэмэлт орлого</button>
+          <button class="btn-sm ghost" id="shiftCloseOpen" type="button" aria-controls="shiftClosePanel" aria-expanded="false">Ээлж хаах</button>
           <button class="btn-sm ghost" id="repCsv">↓ CSV татах</button>
           <button class="btn-sm ghost" id="repPrint">⎙ Хэвлэх</button>
         </div>
       </div>
 
+      <div class="panel shift-close" id="shiftClosePanel" hidden></div>
       <div class="panel" id="extraIncomePanel" hidden>
         <div class="panel-head"><div><div class="panel-title">Нэмэлт орлого</div><div class="page-sub">Oxygen balloon болон нэхэмжлэлийн орлогыг өнөөдрийн борлуулалтад шууд бүртгэнэ</div></div></div>
         <div class="form-grid">

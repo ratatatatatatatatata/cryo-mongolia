@@ -38,6 +38,8 @@ const publicFiles = [
   "admin-dialogs.js",
   "global-search.js",
   "phone-input.js",
+  "shift-close.js",
+  "booking-alerts.js",
   "package-workspace.js",
   "package-customers.js",
   "name-search.js",

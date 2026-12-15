@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import {searchAll} from '../global-search.js';
 import {cleanPhone} from '../phone-input.js';
 import {friendlyMessage} from '../admin-dialogs.js';
+import {summarizeShift,cashDifference,shiftText} from '../shift-close.js';
+import {newWebBookings} from '../booking-alerts.js';
 
 const day='2026-12-15';
 const data={
@@ -36,6 +38,17 @@ assert.equal(cleanPhone('+82 10 1234 5678').foreign,true);
 const f=friendlyMessage('Хадгалж чадсангүй: duplicate key value violates unique constraint');
 assert.match(f.text,/^Хадгалж чадсангүй\. Ийм бичлэг аль хэдийн/);assert.match(f.detail,/duplicate key/);
 assert.equal(friendlyMessage('Үйлчлүүлэгчийн нэр оруулна уу.').detail,'');
+// end of shift
+const shift=summarizeShift([{sale_date:day,cash:50000,khan:100000,total:150000},{sale_date:day,golomt:30000,refund:10000,total:20000},{sale_date:'2026-12-14',cash:999,total:999},{sale_date:day,cash:5,total:5,archived_at:'x'}],
+  [{booked_date:day,status:'confirmed',payment_status:'pending',booking_kind:'standard'},{booked_date:day,status:'completed',payment_status:'paid'},{booked_date:day,status:'cancelled'},{booked_date:day,status:'confirmed',payment_status:'pending',booking_kind:'package'}],day);
+assert.equal(shift.methods.find(m=>m.key==='cash').amount,50000);assert.equal(shift.methods.find(m=>m.key==='khan').amount,100000);
+assert.equal(shift.total,170000);assert.equal(shift.refund,10000);assert.equal(shift.count,2);assert.equal(shift.visits,3);assert.equal(shift.unpaid.length,1);
+assert.equal(cashDifference(shift,'48000'),-2000);assert.equal(cashDifference(shift,''),null);
+assert.match(shiftText(shift,{staff:'Номин',counted:'48000'},n=>'₮'+n),/Номин[\s\S]*Бэлэн: ₮50000[\s\S]*зөрүү: −₮2000/);
+// website bookings only, once per group, never the ones already shown or entered by staff
+const before=[{id:1,user_id:'c1',staff_id:null}];
+const after=[...before,{id:2,user_id:'c2',staff_id:null,booking_group:'G'},{id:3,user_id:'c2',staff_id:null,booking_group:'G'},{id:4,user_id:null,staff_id:7},{id:5,user_id:'c3',staff_id:null,status:'cancelled'}];
+assert.deepEqual(newWebBookings(before,after).map(b=>b.id),[2]);
 console.log('PASS search by name/phone/booking number, phone clean-up and Mongolian error text');
 
 const {chromium}=createRequire(import.meta.url)('playwright');
@@ -104,6 +117,16 @@ try{
   await page.locator('#uiAskInput').fill('давхар');await page.locator('#uiAskYes').click();assert.equal(await typed,'давхар');
   await page.evaluate(()=>import('./admin-dialogs.js').then(m=>m.notify('Хадгалж чадсангүй: Failed to fetch')));
   assert.match(await page.locator('.ui-toast.err').innerText(),/Интернэт холболт тасарсан/);
+  // end of shift panel on the sales screen
+  await page.locator('#navReports').click();await page.locator('#shiftCloseOpen').click();
+  await page.locator('#shiftClosePanel').waitFor({state:'visible'});
+  assert.match(await page.locator('#shiftClosePanel').innerText(),/Ээлжийн хаалт[\s\S]*Бэлэн[\s\S]*Нийт/);
+  await page.locator('#shiftCounted').fill('1000');assert.match(await page.locator('#shiftDiff').innerText(),/илүү/);
+  // a website booking: notice, count on the menu and in the title until the bookings screen is opened
+  await page.evaluate(()=>Promise.all([import('./booking-alerts.js'),import('./admin-dialogs.js')]).then(([a,d])=>a.announceWebBookings([{id:9,customer_name:'Сараа',service:'Cabin',booked_date:'2026-12-16',booked_time:'14:00:00'}],{notify:d.notify,onBookingsScreen:()=>false})));
+  assert.match(await page.locator('.ui-toast').last().innerText(),/Сайтаас шинэ захиалга: Сараа · Cabin · 2026-12-16 14:00/);
+  assert.equal(await page.locator('#navBookings .nav-badge').innerText(),'1');assert.match(await page.title(),/^\(1\) /);
+  await page.locator('#navBookings').click();assert.equal(await page.locator('#navBookings .nav-badge').isVisible(),false);assert.doesNotMatch(await page.title(),/^\(/);
   assert.deepEqual(dialogs,[],'no browser popups');assert.deepEqual(errors,[]);
 
   // staff on the shared account: no admin-only tables, name remembered across tabs for the day

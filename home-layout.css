@@ -46,3 +46,26 @@
 #navbar .nav-logo .sketch-brand-title,#navbar .nav-logo .sketch-brand-title em{font-weight:800;letter-spacing:-.025em}
 #navbar .nav-logo small{font-weight:300;letter-spacing:.04em}
 @media(max-width:640px){#navbar .nav-logo .sketch-brand-title{font-size:clamp(25px,7.3vw,34px)}}
+
+/* ── FAQ ── */
+#faq .faq-list{max-width:760px;margin:36px auto 0;display:grid;gap:12px}
+#faq .faq-item{border:1px solid rgba(132,177,205,.25);border-radius:16px;background:rgba(10,18,32,.6);padding:0 20px}
+#faq .faq-item summary{cursor:pointer;list-style:none;padding:18px 28px 18px 0;position:relative;font-weight:600;color:var(--ice-50);min-height:44px}
+#faq .faq-item summary::-webkit-details-marker{display:none}
+#faq .faq-item summary::after{content:"+";position:absolute;right:0;top:50%;transform:translateY(-50%);font-size:22px;color:var(--ice-400);transition:transform .2s}
+#faq .faq-item[open] summary::after{transform:translateY(-50%) rotate(45deg)}
+#faq .faq-item summary:focus-visible{outline:2px solid var(--ice-300);outline-offset:4px;border-radius:8px}
+#faq .faq-item p{margin:0 0 18px;line-height:1.65;color:rgba(216,239,255,.82)}
+
+/* ── phone: booking and calling one tap away ── */
+.mobile-cta{display:none}
+@media(max-width:700px){
+  .mobile-cta{position:fixed;left:0;right:0;top:auto;bottom:0;z-index:90;display:grid;grid-template-columns:2fr 1fr;gap:10px;
+    padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:rgba(3,6,12,.94);backdrop-filter:blur(10px);
+    border-top:1px solid rgba(132,177,205,.25)}
+  .mobile-cta a{display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:99px;font-weight:700;font-size:15px;text-decoration:none}
+  .mobile-cta-book{color:#03131f;background:linear-gradient(135deg,var(--ice-100),var(--ice-400))}
+  .mobile-cta-call{color:var(--ice-50);border:1px solid rgba(132,177,205,.45)}
+  body{padding-bottom:calc(70px + env(safe-area-inset-bottom))}
+  body:has(#modalOverlay.open) .mobile-cta{display:none}
+}

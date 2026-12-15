@@ -260,6 +260,21 @@ QR код авах →	Get QR code →
 Бид тантай удахгүй холбогдох болно.	We will contact you shortly.
 Захиалгын дугаар	Booking reference
 Хаах	Close
+Анх удаа ирэхээс өмнө	Before your first visit
+Юу өмсөж, юу бэлдэх вэ?	What should I wear and bring?
+Кабинд дотуур хувцас, оймс, гутал, бээлийтэй орж, металл зүүлт болон цагаа тайлна. Арьс хуурай байх ёстой бөгөөд нарны тос түрхэхгүй.	You enter the cabin in underwear, socks, shoes and gloves, and take off metal jewellery and your watch. Your skin must be dry, with no sunscreen.
+Хэр хүйтэн, хэр удаан үргэлжлэх вэ?	How cold is it and how long does it last?
+Кабин −160°C хүртэл хүйтэрдэг бөгөөд нэг удаагийн үйлчилгээ 3 минут үргэлжилнэ. Анх удаа бол −120°C-аас эхлэхийг зөвлөдөг.	The cabin goes down to −160°C and one session lasts 3 minutes. On a first visit we recommend starting at −120°C.
+Хэн хэрэглэж болохгүй вэ?	Who should not use it?
+Цусны даралт 180-аас дээш, Рейногийн синдром, криоглобулинеми, жирэмсэн, эсвэл хатаагүй нээлттэй шархтай бол үйлчилгээ авах боломжгүй.	The service is not available with blood pressure above 180, Raynaud’s syndrome, cryoglobulinaemia, pregnancy, or an open wound that has not dried.
+Эрүүл мэндийн мэдээлэл асуух уу?	Will you ask about my health?
+Тийм. Үйлчилгээний өмнө эрүүл мэндийн байдлыг тань лавлаж, зөвшөөрлийн маягтад гарын үсэг зуруулна.	Yes. Before the session we check your health and ask you to sign a consent form.
+Цагаа хэрхэн захиалж, төлөх вэ?	How do I book and pay?
+«Цаг захиалах» дээр дарж үйлчилгээ, цагаа сонгоно. Төлбөрийг ажилтан баталгаажуулдаг тул захиалсны дараа 7570 7080 дугаараар холбогдоно уу.	Press “Book a session” and choose the service and time. Our staff confirm payment, so please call 7570 7080 after booking.
+Цагаа цуцалж эсвэл өөрчилж болох уу?	Can I cancel or change my booking?
+Нэвтэрч ороод «Миний захиалга» хэсгээс цуцална. Өөр цаг руу шилжүүлэх бол 7570 7080 дугаараар холбогдоно уу.	Sign in and cancel it under “My bookings”. To move it to another time, call 7570 7080.
+Залгах	Call
+Цаг захиалах, залгах	Book or call
 `;
   window.CryoPublicCopy = Object.fromEntries(copy.trim().split('\n').map(line => line.split('\t')));
 })();

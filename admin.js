@@ -1,6 +1,8 @@
 import { notify as alert, ask as confirm, askText as prompt } from "./admin-dialogs.js";
 import { setupGlobalSearch } from "./global-search.js";
 import { setupPhoneInputs } from "./phone-input.js";
+import { setupShiftClose } from "./shift-close.js";
+import { newWebBookings, announceWebBookings, clearWebBookingBadge } from "./booking-alerts.js";
 import { previousCustomers } from "./booking-packages.js";
 import { bookingGroups, bookingUsage } from "./booking-groups.js";
 /* ══════════════════════════════════════════════════════════════
@@ -266,6 +268,10 @@ async function route() {
   bookingsLoadState = "loading";
   renderTodayDesk();
   setupPhoneInputs();
+  setupShiftClose({
+    getSales: () => cache.sales, getBookings: () => cache.bookings, today: bookingDateToday, money,
+    staffName: () => (isSharedStaffAccount() ? cache.staff.find((s) => Number(s.id) === Number(sharedStaffId))?.name : "") || "",
+  });
   setupGlobalSearch({
     getData: () => ({ customers: cache.customers, bookings: cache.bookings, contracts: contractRows(), sales: cache.sales }),
     switchView, money, today: bookingDateToday,
@@ -283,7 +289,12 @@ function setupBookingRealtime() {
       const result = await fetchAll(() => sb.from("bookings").select("*").order("created_at", { ascending: false }).order("id", { ascending: false }));
       if (!result.error) {
         bookingsLoadState = "ready";
+        const fresh = newWebBookings(cache.bookings, result.data || []);
         cache.bookings = result.data || [];
+        announceWebBookings(fresh, {
+          notify: alert,
+          onBookingsScreen: () => document.querySelector('.view.on')?.dataset.panel === "bookings" && !document.hidden,
+        });
         const salesResult=await fetchAll(() => sb.from('sales').select('*').is('archived_at',null).order('id'));
         if (!salesResult.error) { cache.sales=salesResult.data || []; renderReports(); renderLedger(); }
         renderBookings();
@@ -397,6 +408,7 @@ function wireNav() {
         s.classList.toggle("on", s.dataset.panel === v);
       });
       syncSharedStaffPickerVisibility(v);
+      if(v==="bookings")clearWebBookingBadge();
       if(v==="reports")void loadTodayMoneyReport();
     });
   });
@@ -417,6 +429,7 @@ function switchView(view) {
   document.querySelectorAll(".nav-item[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === (view === "ledger" ? "reports" : view)));
   document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.dataset.panel === view));
   syncSharedStaffPickerVisibility(view);
+  if(view==="bookings")clearWebBookingBadge();
   if(view==="reports")void loadTodayMoneyReport();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -3151,6 +3164,7 @@ async function loadTodayMoneyReport(){
 
 function renderReports() {
   if (!$("repRange")) return;
+  if (typeof dispatchEvent === "function" && typeof Event === "function") dispatchEvent(new Event("cryo:sales-changed"));
   renderTodaySales();
   if(document.querySelector('[data-panel="reports"].on'))void loadTodayMoneyReport();
   fillYearSelect($("repYear"));
