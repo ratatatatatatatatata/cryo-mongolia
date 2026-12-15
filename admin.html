@@ -91,23 +91,28 @@
       <select class="ctl sm" id="sharedStaffSelect" aria-label="Ажилтны нэр сонгох" style="width:100%;"></select>
     </div>
 
-    <button class="nav-item on" data-view="overview" id="navOverview"><span class="ic">◈</span> Хяналтын самбар</button>
-    <button class="nav-item" data-view="coverage" id="navCoverage"><span class="ic">✓</span> Excel шилжилт</button>
+    <div class="nav-group">Өдөр тутам</div>
+    <button class="nav-item" data-view="bookings" id="navBookings"><span class="ic">▤</span> Өнөөдөр, захиалга</button>
     <button class="nav-item" data-view="customers" id="navCustomers"><span class="ic">♙</span> Үйлчлүүлэгчид</button>
+    <button class="nav-item" data-view="packages" id="navPackages"><span class="ic">◎</span> Багц</button>
+    <button class="nav-item" data-view="giftCards" id="navGiftCards"><span class="ic">❖</span> Бэлгийн карт</button>
+    <button class="nav-item" data-view="sportsTeams" id="navSportsTeams"><span class="ic">♧</span> Спортын баг</button>
+    <button class="nav-item" data-view="messages" id="navMessages"><span class="ic">✉</span> Хүсэлт</button>
+
+    <div class="nav-group">Мөнгө</div>
     <button class="nav-item" data-view="reports" id="navReports"><span class="ic">₮</span> Борлуулалт, тайлан</button>
     <button class="nav-item" data-view="ledger" id="navLedger" style="display:none"><span class="ic">₮</span> Борлуулалтын бүртгэл</button>
     <button class="nav-item" data-view="expenses" id="navExpenses"><span class="ic">▽</span> Зардал</button>
-    <button class="nav-item" data-view="bookings" id="navBookings"><span class="ic">▤</span> Өнөөдөр, захиалга</button>
-    <button class="nav-item" data-view="messages" id="navMessages"><span class="ic">✉</span> Хүсэлт</button>
-    <button class="nav-item" data-view="services" id="navServices"><span class="ic">✦</span> Үйлчилгээ, үнэ</button>
-    <button class="nav-item" data-view="packages" id="navPackages"><span class="ic">◎</span> Багц</button>
-    <button class="nav-item" data-view="sportsTeams" id="navSportsTeams"><span class="ic">♧</span> Спортын баг</button>
-    <button class="nav-item" data-view="giftCards" id="navGiftCards"><span class="ic">❖</span> Gift card</button>
-    <button class="nav-item" data-view="staff" id="navStaff"><span class="ic">♙</span> Ажилтнууд</button>
-    <button class="nav-item" data-view="attendance" id="navAttendance"><span class="ic">◷</span> Ээлж, ирц</button>
     <button class="nav-item" data-view="payroll" id="navPayroll"><span class="ic">₮</span> Цалин</button>
+
+    <div class="nav-group">Ажилтан, тохиргоо</div>
+    <button class="nav-item on" data-view="overview" id="navOverview"><span class="ic">◈</span> Хяналтын самбар</button>
+    <button class="nav-item" data-view="attendance" id="navAttendance"><span class="ic">◷</span> Ээлж, ирц</button>
+    <button class="nav-item" data-view="staff" id="navStaff"><span class="ic">♙</span> Ажилтнууд</button>
+    <button class="nav-item" data-view="services" id="navServices"><span class="ic">✦</span> Үйлчилгээ, үнэ</button>
     <button class="nav-item" data-view="inventory" id="navInventory"><span class="ic">□</span> Бараа материал</button>
     <button class="nav-item" data-view="users" id="navUsers" style="display:none;"><span class="ic">◐</span> Хэрэглэгч, эрх</button>
+    <button class="nav-item" data-view="coverage" id="navCoverage"><span class="ic">✓</span> Excel шилжилт</button>
 
     <div class="side-foot">
       <div class="side-user">
@@ -119,6 +124,12 @@
   </aside>
 
   <main class="main">
+    <div class="global-search" role="search">
+      <label class="sr-only" for="globalSearch">Хайх</label>
+      <input class="ctl" id="globalSearch" type="search" autocomplete="off" aria-expanded="false" aria-controls="globalSearchResults"
+        placeholder="Хайх: нэр, утас эсвэл захиалгын дугаар  ( / )"/>
+      <div class="gs-results" id="globalSearchResults" hidden></div>
+    </div>
 
     <!-- ── OVERVIEW ── -->
     <section class="view on" data-panel="overview">

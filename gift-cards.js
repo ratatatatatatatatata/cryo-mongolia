@@ -1,3 +1,4 @@
+import { notify as alert, ask as confirm } from './admin-dialogs.js';
 // Gift card register: issue a card, see who holds it, deduct usage.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { matchesName } from './name-search.js';
@@ -212,7 +213,7 @@ async function deduct(card) {
 }
 
 async function manage(payload, question) {
-  if (question && !confirm(question)) return;
+  if (question && !(await confirm(question))) return;
   const { error } = await sb.rpc('manage_gift_card', { p: payload });
   if (error) return alert(error.message);
   await load();
