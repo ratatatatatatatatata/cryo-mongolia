@@ -28,6 +28,8 @@ const mock=(role,email)=>{
    export const createClient=()=>({auth:{getSession:async()=>({data:{session}}),getUser:async()=>({data:{user:session.user}}),onAuthStateChange(){return{data:{subscription:{unsubscribe(){}}}}},signOut:async()=>({})},
    rpc:async(name,a)=>{window.__rpc.push([name,a]);
      if(name==='order_create')return{data:{id:41,ref:'ORD-2',kind:a.p.kind,customer_name:a.p.customer_name,total:1404000,paid:100000,balance:1304000,status:'open',sale_date:'2026-12-18',people:a.p.people,lines:a.p.lines.map(l=>({service_name:'x',units:l.units})),payments:[]},error:null};
+     if(name==='open_balances')return{data:[{kind:'contract',id:77,ref:'PKG-77',date:'2026-11-02',customer_name:'Оюука',phone:'99001122',label:'Багц: RE:SET',total:300000,paid:150000,balance:150000,payments:[]},{kind:'receivable',id:3,ref:'BK-3',date:'2026-10-01',customer_name:'Тэмүүлэн',label:'Cryo',total:50000,paid:0,balance:50000,payments:[]}],error:null};
+     if(name==='package_checkout')return{data:{sale:{}},error:null};
      if(name==='order_pay')return{data:{...data.orders[0],lines:data.orders[0].order_lines,payments:[],paid:500000,balance:0,status:'paid'},error:null};
      return{data:name==='is_admin'?${role!=='staff'}:[],error:null};},
    from(table){window.__requested.push(table);let single=false;const q={select(){return q},order(){return q},is(){return q},eq(){return q},neq(){return q},gte(){return q},lte(){return q},in(){return q},range(){return q},limit(){return q},maybeSingle(){single=true;return q},single(){single=true;return q},
@@ -51,7 +53,9 @@ try{
   await page.locator('[data-panel="orders"]').waitFor({state:'visible'});
   await page.locator('#ocOrders tr').first().waitFor();
   assert.match(await page.locator('#ocOrders').innerText(),/Сараа[\s\S]*₮500,000[\s\S]*₮200,000[\s\S]*₮300,000[\s\S]*Үлдэгдэл төлөх/);
-  assert.match(await page.locator('#ocDueTotal').innerText(),/₮300,000/);
+  assert.match(await page.locator('#ocDueTotal').innerText(),/₮500,000 · 3 бүртгэл/,'older package and receivable balances are counted');
+  assert.match(await page.locator('#ocOrders').innerText(),/Оюука[\s\S]*Багц: RE:SET[\s\S]*₮150,000/);
+  assert.match(await page.locator('#ocOrders tr',{hasText:'Тэмүүлэн'}).innerText(),/Захиалгын «Төлбөр»/);
   // customer found by Latin letters
   await page.locator('#ocCustomer').fill('bat');await page.locator('.customer-suggestion').first().click();
   assert.equal(await page.locator('#ocPhone').inputValue(),'99112233');
@@ -91,6 +95,14 @@ try{
   await page.waitForFunction(()=>window.__rpc.some(([n])=>n==='order_pay'));
   const pay=await page.evaluate(()=>window.__rpc.find(([n])=>n==='order_pay')[1].p);
   assert.deepEqual([pay.order_id,pay.payment.cash,pay.staff_id],[40,300000,7]);
+  // older package: split across two methods, one checkout call each
+  await page.locator('#ocOrders tr',{hasText:'Оюука'}).getByRole('button',{name:'Үлдэгдэл төлөх'}).click();
+  await page.locator('#ocRest_cash').fill('100000');await page.locator('#ocRest_khan').fill('50000');
+  await page.locator('#ocRestSave').click();
+  await page.waitForFunction(()=>window.__rpc.filter(([n])=>n==='package_checkout').length===2);
+  const pk=await page.evaluate(()=>window.__rpc.filter(([n])=>n==='package_checkout').map(([,a])=>a.p));
+  assert.deepEqual(pk.map(x=>[x.action,x.contract_id,x.payment_method,x.amount,x.staff_id]),[['pay',77,'cash',100000,7],['pay',77,'khan',50000,7]]);
+  assert.notEqual(pk[0].request_id,pk[1].request_id);assert.match(pk[0].request_id,/^[0-9a-f-]{36}$/);
   assert.deepEqual(errors,[]);
 }finally{await browser.close();}
 console.log('PASS orders: mix any services and quantities, people, ready or own package, override, % / ₮ discount with reason, full / split / deposit, pay the rest. Mock data only.');

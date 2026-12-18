@@ -199,27 +199,32 @@ export function setupOrderComposer({ sb, isAdmin, employee, getServices, getPack
       return { ...o, lines: o.order_lines || [], payments: o.order_payments || [], paid, balance: Number(o.total) - paid };
     });
     $("ocOrdersStatus").textContent = "";
+    // Older balances: packages sold before this form and the service receivable ledger.
+    const other = await sb.rpc("open_balances");
+    state.other = other.error ? [] : (other.data || []).map((x) => ({ ...x, status: "open", sale_date: x.date, total: Number(x.total || 0), paid: Number(x.paid || 0), balance: Number(x.balance || 0), lines: [], payments: x.payments || [] }));
     renderOrders();
   }
 
   function renderOrders() {
     const body = $("ocOrders"); body.replaceChildren();
     const q = state.filter, onlyDue = $("ocOnlyDue").checked;
-    const rows = state.orders.filter((o) => o.status !== "cancelled" && (!onlyDue || o.balance > 0)
+    const all = [...state.orders, ...(state.other || [])].sort((a, b) => String(b.sale_date || "").localeCompare(String(a.sale_date || "")));
+    const rows = all.filter((o) => o.status !== "cancelled" && (!onlyDue || o.balance > 0)
       && (!q || matchesName(o.customer_name, q) || String(o.phone || "").includes(q.replace(/\D/g, "") || "~") || String(o.ref).toLowerCase().includes(q.toLowerCase())));
-    const due = state.orders.filter((o) => o.status !== "cancelled" && o.balance > 0);
+    const due = all.filter((o) => o.status !== "cancelled" && o.balance > 0);
     $("ocDueTotal").textContent = due.length ? `Нийт авлага: ${fmt(due.reduce((s, o) => s + o.balance, 0))} · ${due.length} бүртгэл` : "Авлага алга";
     for (const o of rows.slice(0, 100)) {
       const tr = document.createElement("tr");
       tr.append(mk("td", "t-mono", `${o.sale_date}\n${o.ref}`));
       const who = mk("td"); who.append(mk("div", "t-strong", o.customer_name), mk("div", "page-sub", [o.phone, o.payer_type === "organization" ? "Байгууллага: " + (o.organization || "") : ""].filter(Boolean).join(" · ")));
       tr.append(who);
-      tr.append(mk("td", "", (o.kind === "package" ? "Багц: " : "") + (o.lines || []).map((l) => `${l.service_name} ×${l.units}`).join(", ") + (o.people > 1 ? ` · ${o.people} хүн` : "")));
+      tr.append(mk("td", "", o.label || ((o.kind === "package" ? "Багц: " : "") + (o.lines || []).map((l) => `${l.service_name} ×${l.units}`).join(", ") + (o.people > 1 ? ` · ${o.people} хүн` : ""))));
       tr.append(mk("td", "t-mono", fmt(o.total) + (o.discount_amount > 0 ? `\nхөнг. ${fmt(o.discount_amount)}` : "")));
       tr.append(mk("td", "t-mono", fmt(o.paid)));
       const bal = mk("td", "t-mono" + (o.balance > 0 ? " oc-due" : ""), fmt(o.balance)); tr.append(bal);
       const act = mk("td");
-      if (o.balance > 0) { const b = mk("button", "btn-sm primary", "Үлдэгдэл төлөх"); b.type = "button"; b.onclick = () => openPay(o); act.append(b); }
+      if (o.balance > 0 && o.kind !== "receivable") { const b = mk("button", "btn-sm primary", "Үлдэгдэл төлөх"); b.type = "button"; b.onclick = () => openPay(o); act.append(b); }
+      if (o.kind === "receivable") act.append(mk("div", "page-sub", "Захиалгын «Төлбөр» хэсгээс авна"));
       const h = mk("button", "btn-sm ghost", "Түүх"); h.type = "button";
       h.onclick = () => alert(o.payments.length ? o.payments.map((p) => `${p.paid_on} · ${fmt(p.amount)} · ${PAY_METHODS.filter(([k]) => Number(p[k])).map(([k, l]) => l).join("+")} · ${p.staff_name || ""}`).join("\n") : "Төлбөр бүртгэгдээгүй.");
       act.append(h); tr.append(act);
@@ -243,6 +248,19 @@ export function setupOrderComposer({ sb, isAdmin, employee, getServices, getPack
       if (!sum) return alert("Төлөх дүнгээ оруулна уу.");
       if (sum > order.balance) return alert(`Үлдэгдэл ${fmt(order.balance)}-өөс их төлж болохгүй.`);
       $("ocRestSave").disabled = true;
+      if (order.kind === "contract") {
+        // Older package: the package checkout takes one method per payment, so one call per method.
+        const note = $("ocRestNote").value.trim() || null;
+        let paidNow = 0;
+        for (const [method, amount] of Object.entries(payment)) {
+          const { error } = await sb.rpc("package_checkout", { p: { action: "pay", request_id: `${request.slice(0, 35)}${PAY_METHODS.findIndex(([k]) => k === method)}`, contract_id: order.id, amount, payment_method: method, staff_id: person?.id || null, note } });
+          if (error) { $("ocRestSave").disabled = false; $("ocRestStatus").textContent = (paidNow ? `${fmt(paidNow)} бүртгэгдсэн. ` : "") + "Хадгалж чадсангүй: " + error.message; await loadOrders(); return; }
+          paidNow += amount;
+        }
+        $("ocRestSave").disabled = false;
+        panel.hidden = true; await loadOrders(); onSaved?.(order);
+        return;
+      }
       const { data, error } = await sb.rpc("order_pay", { p: { request_id: request, order_id: order.id, payment, staff_id: person?.id || null, note: $("ocRestNote").value.trim() || null } });
       $("ocRestSave").disabled = false;
       if (error) { $("ocRestStatus").textContent = "Хадгалж чадсангүй: " + error.message; return; }
