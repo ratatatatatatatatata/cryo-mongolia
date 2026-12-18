@@ -57,7 +57,10 @@ begin
     end if;
     select * into v_profile from public.profiles where id = auth.uid();
     new.created_by_name := coalesce(v_staff.name, nullif(btrim(v_profile.full_name), ''), v_profile.email);
-  elsif auth.uid() is null and current_user in ('postgres', 'service_role', 'supabase_admin') then
+  elsif auth.uid() is null and current_user = 'service_role' then
+    -- server functions (the website booking + QPay function) say where the row came from
+    new.source := coalesce(new.source, 'web');
+  elsif auth.uid() is null and current_user in ('postgres', 'supabase_admin') then
     -- SQL editor / server scripts: keep what the script says, default to import.
     new.source := coalesce(nullif(new.source, 'web'), 'import');
   else
