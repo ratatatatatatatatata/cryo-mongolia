@@ -583,3 +583,28 @@ tr.ck-current td{background:var(--accent-soft)}
 .oc-sum.due{border-color:var(--gold)}
 td.oc-due{color:var(--gold);font-weight:700}
 [data-panel="orders"] [hidden],[data-panel="checklist"] [hidden]{display:none!important}
+
+/* Customer history */
+.customer-history .ch-actions{display:flex;gap:8px}
+.customer-history .ch-note{margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.04);font-size:13px;white-space:pre-line}
+.ch-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}
+.ch-stat{padding:10px 12px;border:1px solid rgba(255,255,255,.08);border-radius:10px}
+.ch-stat-label{font-size:11px;opacity:.65;text-transform:uppercase;letter-spacing:.04em}
+.ch-stat-value{font-size:16px;font-weight:600;margin-top:3px}
+.ch-stat.warn .ch-stat-value{color:#f0a24a}
+.ch-stat.ok .ch-stat-value{color:#6fcf97}
+.ch-section{margin-top:16px}
+.ch-section-title{font-weight:600;margin-bottom:8px}
+.ch-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ch-chip{padding:4px 9px;border-radius:999px;background:rgba(255,255,255,.07);font-size:12.5px}
+.ch-pack{padding:10px 12px;border:1px solid rgba(255,255,255,.08);border-radius:10px;margin-bottom:8px}
+.ch-pack-top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ch-bar{height:6px;border-radius:4px;background:rgba(255,255,255,.08);margin:8px 0 6px;overflow:hidden}
+.ch-bar span{display:block;height:100%;background:var(--accent)}
+.ch-pack-line{font-size:13px}
+.ch-pack-sub{font-size:12px;opacity:.75;margin-top:3px}
+.ch-owed{font-size:13px;padding:6px 0;border-bottom:1px dashed rgba(255,255,255,.08)}
+.ch-match{font-size:11px;opacity:.6;font-style:italic}
+.ch-table td{vertical-align:top}
+.t-link{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+.customer-history[hidden]{display:none!important}

@@ -18,6 +18,7 @@ import { bookingSource, registrarName, noteText, ubStamp, ago, freshGroups, isBr
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { customerPicker } from "./customer-picker.js";
 import { matchesName, nameKey } from "./name-search.js";
+import { renderCustomerHistory } from "./customer-history.js";
 import "./booking-time.js";
 import { parseCommand, freeTimes, describeDay, findNamed, findCustomers, sameName, similarCustomers, similarNames, HELP_GROUPS, METHOD_LABEL } from "./staff-assistant.js";
 
@@ -754,7 +755,20 @@ async function saveCustomer() {
   if (phone.length !== 8) return alert("Утасны дугаарыг 8 оронтой оруулна уу." + (phone.length ? ` Одоо ${phone.length} оронтой байна.` : ""));
 
   const duplicate = cache.customers.find((c) => normalizePhone(c.phone) === phone && Number(c.id) !== Number(customerEditing?.id));
-  if (duplicate) return alert("Энэ утасны дугаартай үйлчлүүлэгч бүртгэлтэй байна.");
+  if (duplicate) {
+    alert(`Энэ утасны дугаартай үйлчлүүлэгч бүртгэлтэй байна: ${duplicate.full_name}. Түүнийг нээлээ.`);
+    closeCustomerForm();
+    return openCustomerHistory(duplicate);
+  }
+  // Same name written in Latin or Cyrillic is probably the same person: ask before a second record.
+  if (!customerEditing) {
+    const sameName = cache.customers.filter((c) => nameKey(c.full_name) === nameKey(fullName));
+    if (sameName.length) {
+      const list = sameName.slice(0, 5).map((c) => `${c.full_name} · ${c.phone || "утасгүй"}`).join("\n");
+      const ok = await confirm(`Ижил нэртэй үйлчлүүлэгч бүртгэлтэй байна:\n${list}\n\nӨөр хүн мөн бол шинээр бүртгэнэ үү.`, { ok: "Шинээр бүртгэх" });
+      if (!ok) return;
+    }
+  }
 
   const btn = $("cusSave");
   if (btn.disabled) return;
@@ -830,14 +844,63 @@ function renderCustomers() {
     tr.appendChild(cell(fmtDate(customer.created_at), "t-mono"));
     tr.appendChild(cell(customer.notes || "—", "record-note"));
     const actions = document.createElement("td");
+    const history = document.createElement("button");
+    history.className = "btn-sm";
+    history.textContent = "Түүх";
+    history.addEventListener("click", () => openCustomerHistory(customer));
     const edit = document.createElement("button");
     edit.className = "btn-sm ghost";
     edit.textContent = "Засах";
     edit.addEventListener("click", () => openCustomerForm(customer));
-    actions.appendChild(edit);
+    actions.append(history, " ", edit);
+    nameCell.classList.add("t-link");
+    nameCell.addEventListener("click", () => openCustomerHistory(customer));
     tr.appendChild(actions);
     body.appendChild(tr);
   });
+}
+
+let customerHistoryId = null;
+async function openCustomerHistory(customer) {
+  const host = $("cusHistory");
+  if (!host || !customer?.id) return;
+  customerHistoryId = Number(customer.id);
+  host.hidden = false;
+  host.innerHTML = '<div class="empty">Түүхийг ачаалж байна…</div>';
+  host.scrollIntoView({ behavior: "smooth", block: "start" });
+  const [history, similar] = await Promise.all([
+    sb.rpc("customer_history", { p_customer_id: customer.id }),
+    sb.rpc("customer_similar", { p_name: customer.full_name, p_phone: null, p_exclude: customer.id }),
+  ]);
+  if (customerHistoryId !== Number(customer.id)) return;
+  if (history.error) {
+    host.innerHTML = "";
+    notice(host, "error", history.error.code === "PGRST202"
+      ? "Түүхийн шинэчлэл өгөгдлийн санд суугаагүй байна. Админ migration-аа ажиллуулна уу."
+      : "Түүхийг ачаалж чадсангүй. Дахин оролдоно уу.");
+    return;
+  }
+  renderCustomerHistory(host, history.data, {
+    isAdmin: isAdminUser(),
+    similar: similar.error ? [] : similar.data || [],
+    onClose: closeCustomerHistory,
+    onNewOrder: orders ? (c) => { switchView("orders"); orders.prefill(c); } : null,
+    onMerge: mergeCustomers,
+  });
+}
+function closeCustomerHistory() {
+  customerHistoryId = null;
+  const host = $("cusHistory");
+  if (host) { host.hidden = true; host.innerHTML = ""; }
+}
+async function mergeCustomers(keep, drop) {
+  const ok = await confirm(`«${drop.full_name} · ${drop.phone || "утасгүй"}» бүртгэлийн бүх түүх, багц, төлбөрийг «${keep.full_name}» руу шилжүүлээд давхар бүртгэлийг устгах уу?`, { ok: "Нэгтгэх" });
+  if (!ok) return;
+  const { data, error } = await sb.rpc("customer_merge", { p_keep: keep.id, p_drop: drop.id });
+  if (error) return alert(error.message || "Нэгтгэж чадсангүй.");
+  cache.customers = [data, ...cache.customers.filter((c) => ![Number(keep.id), Number(drop.id)].includes(Number(c.id)))];
+  renderCustomers();
+  openCustomerHistory(data);
 }
 
 /* ══════════════════════════════════════════════════════════════
