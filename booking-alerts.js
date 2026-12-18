@@ -14,7 +14,8 @@ export function newWebBookings(before, after) {
   const known = new Set((before || []).map((b) => String(b.id)));
   const seen = new Set();
   return (after || []).filter((b) => {
-    if (known.has(String(b.id)) || b.user_id == null || b.staff_id != null || b.status === "cancelled") return false;
+    const web = b.source ? b.source === "web" : b.user_id != null && b.staff_id == null;
+    if (known.has(String(b.id)) || !web || b.status === "cancelled") return false;
     const group = String(b.booking_group || b.ref || b.id);
     if (seen.has(group)) return false;
     seen.add(group);

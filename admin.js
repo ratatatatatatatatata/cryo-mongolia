@@ -6,6 +6,7 @@ import { askAi, aiAvailable, aiPayload } from "./assistant-ai.js";
 import { newWebBookings, announceWebBookings, clearWebBookingBadge } from "./booking-alerts.js";
 import { previousCustomers } from "./booking-packages.js";
 import { bookingGroups, bookingUsage } from "./booking-groups.js";
+import { bookingSource, registrarName, noteText, ubStamp, ago, freshGroups, isBrandNew, SOURCE_LABEL } from "./booking-fresh.js";
 /* ══════════════════════════════════════════════════════════════
    °CRYO Mongolia — admin dashboard
    Supabase auth + role-gated reporting. No build step.
@@ -77,6 +78,9 @@ let bkSelectedSlots = [];
 let bkFrom = '', bkTo = ''; // applied only when «Шүүх» is pressed
 let bkSubService = {}; // calendar id → chosen treatment id
 let bkTeams = [];
+let bkScope = "upcoming"; // upcoming | today | all
+let bkOrder = "time";     // time | created
+let bkSource = "all";     // all | web | staff
 let todayStage = "all";
 let bookingsLoadState = "loading";
 let cpkSearch = "";
@@ -1596,21 +1600,31 @@ function renderBookings() {
   body.innerHTML = "";
   syncBookingDeviceFilter();
   renderBookingSchedule();
+  renderFreshBookings();
+  wireBookingListControls();
+  const today = bookingDateToday(), oldest = isAdminUser() ? '' : staffBookingDays()[0];
   const rows = cache.bookings
     .filter((b) => bkFilter === "all" || b.status === bkFilter)
     .filter(b => !bkFrom || b.booked_date >= bkFrom)
     .filter(b => !bkTo || b.booked_date <= bkTo)
-    .filter(b => isAdminUser() || staffBookingDays().includes(b.booked_date))
+    // a typed date range wins over the «Өнөөдөр ба цаашид» scope
+    .filter(b => (bkFrom || bkTo) || bkScope === 'all' || (bkScope === 'today' ? b.booked_date === today : (b.booked_date || today) >= today))
+    .filter(b => !oldest || (b.booked_date || today) >= oldest)
+    .filter(b => bkSource === 'all' || bookingSource(b) === bkSource)
     .filter((b) => bkDevice === "all" || String(bookingCalendar(b)) === bkDevice)
     .sort((a, b) => String(a.starts_at || '').localeCompare(String(b.starts_at || '')));
 
   if (!rows.length) {
-    body.innerHTML = '<tr><td colspan="9"><div class="empty">Захиалга алга байна.</div></td></tr>';
+    body.innerHTML = '<tr><td colspan="10"><div class="empty">Захиалга алга байна.</div></td></tr>';
     return;
   }
 
   const visibleIds=new Set(rows.map(b=>b.id));
-  const groups=bookingGroups(cache.bookings).filter(group=>group.some(b=>visibleIds.has(b.id)));
+  const newest=group=>group.reduce((m,b)=>String(b.created_at||'')>m?String(b.created_at||''):m,'');
+  const earliest=group=>group.reduce((m,b)=>!m||String(b.starts_at||'')<m?String(b.starts_at||''):m,'');
+  const groups=bookingGroups(cache.bookings).filter(group=>group.some(b=>visibleIds.has(b.id)))
+    .sort((a,b)=>bkOrder==='created'?newest(b).localeCompare(newest(a)):earliest(a).localeCompare(earliest(b)));
+  const freshIds=new Set(freshGroups(cache.bookings,{today}).filter(g=>isBrandNew(g)||g.waiting).flatMap(g=>g.rows.map(r=>r.id)));
   const groupRows=new Map();
   for(const group of groups){
     const live=group.filter(b=>b.status!=='cancelled');
@@ -1641,8 +1655,10 @@ function renderBookings() {
     pay.onchange=()=>{if(pay.value==='internal')recordInternalBooking(anchor,pay,unpaid);else if(pay.value==='paid'||pay.value==='gift')openBookingPayment(anchor,unpaid,pay.value==='gift'?'gift':'cash');pay.value='pending';};
     payCell.append(pay);summary.append(payCell);
     summary.appendChild(cell(unpaid.length>1?`${unpaid.length} цагийг нэг дор төлнө`:'Дэлгэрэнгүйгээс сонгоно'));
+    summary.appendChild(registrarCell(group.reduce((m,b)=>String(b.created_at||'')>String(m.created_at||'')?b:m,group[0])));
+    if(group.some(b=>freshIds.has(b.id)))summary.classList.add('booking-new');
     summary.appendChild(cell(unpaid.length&&unpaid.length<live.length?'Хэсэгчлэн төлөгдсөн · үлдсэн цагуудыг нэгтгэн төлнө':''));
-    const expanded=document.createElement('tr'),expandedCell=document.createElement('td');expandedCell.colSpan=9;expanded.hidden=true;expandedCell.append(details);expanded.append(expandedCell);heading.onclick=()=>{expanded.hidden=!expanded.hidden;heading.setAttribute('aria-expanded',String(!expanded.hidden));heading.textContent=`${usage.label||group.length+' үйлчилгээ'} · ${expanded.hidden?'Дэлгэрэнгүй ▾':'Хураах ▴'}`;};body.append(summary,expanded);for(const booking of group)groupRows.set(booking.id,nested);
+    const expanded=document.createElement('tr'),expandedCell=document.createElement('td');expandedCell.colSpan=10;expanded.hidden=true;expandedCell.append(details);expanded.append(expandedCell);heading.onclick=()=>{expanded.hidden=!expanded.hidden;heading.setAttribute('aria-expanded',String(!expanded.hidden));heading.textContent=`${usage.label||group.length+' үйлчилгээ'} · ${expanded.hidden?'Дэлгэрэнгүй ▾':'Хураах ▴'}`;};body.append(summary,expanded);for(const booking of group)groupRows.set(booking.id,nested);
   }
   groups.flat().forEach((b) => {
     const tr = document.createElement("tr");
@@ -1724,7 +1740,8 @@ function renderBookings() {
     providerCell.appendChild(provider);
     if (b.performed_at) { const hint=document.createElement('small'); hint.textContent='Үйлчилгээ үзүүлсэн'; providerCell.appendChild(hint); }
     tr.appendChild(providerCell);
-    const noteCell = cell(b.note || b.notes || "—", "record-note");
+    tr.appendChild(registrarCell(b));
+    const noteCell = cell(noteText(b) || "—", "record-note");
     {
       const edit = document.createElement('button');
       edit.type = 'button'; edit.className = 'btn-sm ghost'; edit.textContent = 'Засах';
@@ -1740,6 +1757,89 @@ function renderBookings() {
 
     groupRows.get(b.id).appendChild(tr);
   });
+}
+
+/* «Бүртгэсэн» column: website or staff, who typed it in, and when. */
+function registrarCell(b) {
+  const td = document.createElement('td'); td.className = 'registrar';
+  const source = bookingSource(b), badge = document.createElement('span');
+  badge.className = `src-badge src-${source}`; badge.textContent = SOURCE_LABEL[source] || source;
+  const who = registrarName(b, cache.staff);
+  td.append(badge);
+  if (who) td.append(' ', who);
+  if (b.created_at) { const when = document.createElement('small'); when.textContent = ubStamp(b.created_at); when.title = ago(b.created_at); td.append(when); }
+  return td;
+}
+
+function wireBookingListControls() {
+  [['bkScope', v => { bkScope = v; }], ['bkOrder', v => { bkOrder = v; }], ['bkSource', v => { bkSource = v; }]].forEach(([id, set]) => {
+    const el = $(id);
+    if (!el || el.dataset.wired) return;
+    el.dataset.wired = '1';
+    el.addEventListener('change', () => { set(el.value); renderBookings(); });
+  });
+}
+
+/* Top strip: what was booked in the last 24 hours (newest first) and website
+   bookings still waiting for the desk, so nothing new hides in the long list. */
+function renderFreshBookings() {
+  const host = $("bkFreshList"), panel = $("bkFresh");
+  if (!host || !panel) return;
+  const today = bookingDateToday(), now = Date.now();
+  const groups = bookingsLoadState === 'ready' ? freshGroups(cache.bookings, { now, today }).slice(0, 12) : [];
+  panel.hidden = !groups.length;
+  host.replaceChildren();
+  const web = groups.filter(g => g.source === 'web').length;
+  $("bkFreshSub").textContent = `${groups.length} захиалга · вэбээр ${web}, ажилтнаар ${groups.length - web}. Шинэ нь хамгийн дээр.`;
+  for (const g of groups) {
+    const first = g.rows[0], card = document.createElement('article');
+    card.className = 'fresh-card' + (isBrandNew(g, now) ? ' brand-new' : '') + (g.waiting ? ' waiting' : '');
+    const top = document.createElement('div'); top.className = 'fresh-top';
+    const badge = document.createElement('span'); badge.className = `src-badge src-${g.source}`; badge.textContent = SOURCE_LABEL[g.source] || g.source;
+    top.append(badge);
+    if (isBrandNew(g, now)) { const n = document.createElement('span'); n.className = 'new-badge'; n.textContent = 'ШИНЭ'; top.append(n); }
+    if (g.waiting) { const w = document.createElement('span'); w.className = 'vip-badge'; w.textContent = 'БАТАЛГААЖУУЛАХ'; top.append(w); }
+    const when = document.createElement('span'); when.className = 'fresh-when'; when.textContent = ago(g.createdAt, now); when.title = ubStamp(g.createdAt);
+    top.append(when);
+    const name = document.createElement('div'); name.className = 't-strong';
+    name.textContent = `${first.customer_name || '—'}${first.phone ? ' · ' + first.phone : ''}`;
+    const what = document.createElement('div');
+    const svc = b => cache.services.find(s => Number(s.id) === Number(b.service_id))?.name || b.service || '';
+    what.textContent = g.rows.map(b => `${b.booked_date === today ? 'Өнөөдөр' : fmtDate(b.booked_date)} ${b.booked_time || ''} ${svc(b)}`.trim()).join(' · ');
+    const meta = document.createElement('div'); meta.className = 'fresh-meta';
+    const who = registrarName(first, cache.staff);
+    meta.textContent = `${g.source === 'web' ? 'Үйлчлүүлэгч өөрөө вэбээр' : 'Бүртгэсэн: ' + (who || 'ажилтан')} · ${ubStamp(g.createdAt)}`;
+    const actions = document.createElement('div'); actions.className = 'fresh-actions';
+    const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'btn-sm ghost'; edit.textContent = 'Засах';
+    edit.onclick = () => openBookingEdit(first);
+    if (staffCanChange(first.booked_date)) actions.append(edit);
+    if (g.waiting) {
+      const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'btn-sm primary'; ok.textContent = 'Баталгаажуулах';
+      ok.onclick = () => confirmWebBookings(g.rows.filter(b => b.status === 'pending'), ok);
+      actions.append(ok);
+    }
+    card.append(top, name, what, meta, actions);
+    host.append(card);
+  }
+}
+
+async function confirmWebBookings(rows, button) {
+  const employee = bookingEmployee();
+  if (!isAdminUser() && !employee) return alert('Бүртгэх ажилтны нэрээ сонгоно уу.');
+  button.disabled = true;
+  try {
+    for (const b of rows) {
+      const { data, error } = await sb.rpc('set_booking_status', { p_booking_id: b.id, p_status: 'confirmed', p_staff_id: employee?.id || null });
+      if (error) throw error;
+      Object.assign(b, data.booking);
+      if (data.sale) window.dispatchEvent(new CustomEvent('cryo:sale-saved', { detail: data.sale }));
+    }
+  } catch (error) {
+    alert('Баталгаажуулж чадсангүй: ' + error.message);
+  } finally {
+    button.disabled = false;
+    renderBookings(); renderOverview();
+  }
 }
 
 // Services nested under a parent (e.g. beauty treatments) share the parent's calendar.
@@ -1765,13 +1865,13 @@ function syncBookingDeviceFilter() {
   }
 }
 
-// Staff work with yesterday, today and tomorrow only.
+// Staff see from yesterday on, and book or edit from today on.
 function staffBookingDays() {
   const day = offset => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ulaanbaatar', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date(Date.now() + offset * 86400000));
   return [day(-1), day(0), day(1)];
 }
 
-const staffCanChange = day => isAdminUser() || staffBookingDays().slice(1).includes(day);
+const staffCanChange = day => isAdminUser() || (!!day && day >= bookingDateToday());
 
 function bookingDateToday() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ulaanbaatar', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date());
@@ -1797,7 +1897,7 @@ function renderBookingSchedule() {
       $("bkFromDate").value='';
       $("bkToDate").value='';
       bkFrom = ''; bkTo = '';
-      bkFilter='all'; bkDevice='all';
+      bkFilter='all'; bkDevice='all'; bkScope=isAdminUser()?'all':'upcoming'; if($("bkScope"))$("bkScope").value=bkScope;
       $("bkFilters").querySelectorAll('[data-status]').forEach(button => button.classList.toggle('on', button.dataset.status==='all'));
       renderBookings();
     });
@@ -1812,12 +1912,12 @@ function renderBookingSchedule() {
     $("bkToDate").value='';
     bkFrom = ''; bkTo = '';
   }
-  $("bkAllDates").hidden=!isAdminUser();
+  $("bkAllDates").hidden=false;
   const staffDays = isAdminUser() ? null : staffBookingDays();
   // Staff view yesterday–tomorrow, but book and edit only today and tomorrow.
-  date.min = staffDays ? staffDays[1] : ''; date.max = staffDays ? staffDays[2] : '';
-  ['bkFromDate','bkToDate'].forEach(id => { $(id).min = staffDays ? staffDays[0] : ''; $(id).max = date.max; });
-  if (staffDays && !staffDays.slice(1).includes(date.value)) date.value = staffDays[1];
+  date.min = staffDays ? staffDays[1] : ''; date.max = '';
+  ['bkFromDate','bkToDate'].forEach(id => { $(id).min = staffDays ? staffDays[0] : ''; $(id).max = ''; });
+  if (staffDays && date.value < staffDays[1]) date.value = staffDays[1];
   tabs.replaceChildren();
   const devices = listedServices().filter(service => service.active && !service.parent_id);
   [{id:'all', name:'Бүх захиалга'}, ...devices].forEach(service => {
@@ -1971,14 +2071,15 @@ async function saveStaffBooking() {
   if (individual && normalized.length !== 8) return alert('Үйлчлүүлэгчийн утсыг 8 оронтой оруулна уу. Утасгүй бол «Утасгүй шууд ирсэн хүн»-ийг сонгоно уу.');
   if (individual && name.length > 160) return alert('Үйлчлүүлэгчийн нэр 160 тэмдэгтээс уртгүй байна.');
   const employee = bookingEmployee()||(contactless&&isAdminUser()?cache.staff.find(x=>x.active&&Number(x.id)===Number($("todayIntakeActor")?.value)):null);
-  if ((isSharedStaffAccount()||contactless) && !employee) return alert('Бүртгэх ажилтны нэрээ сонгоно уу.');
+  // Only the shared desk login needs a name: everyone else is known from their own sign-in.
+  if (isSharedStaffAccount() && !employee) return alert('Бүртгэх ажилтны нэрээ сонгоно уу.');
   if (contactless && slots.some(x=>x.startsAt.slice(0,10)!==bookingDateToday())) return alert('Утасгүй шууд ирэлтийг зөвхөн өнөөдөр бүртгэнэ.');
   // Selections survive device/day changes, so confirm every time before booking several slots.
   if (slots.length > 1) {
     const list = [...slots].sort((a,b)=>a.startsAt.localeCompare(b.startsAt)).map(slot => `• ${slot.startsAt.slice(0,10)} ${slot.startsAt.slice(11,16)} · ${cache.services.find(s => s.id === slot.serviceId)?.name || ''}`).join('\n');
     if (!(await confirm(`${name}-д дараах ${slots.length} цагийг бүртгэх үү?\n\n${list}\n\nБуруу цаг байвал «Цуцлах» дараад × дээр дарж хасна уу.`))) return;
   }
-  if (slots.some(slot => !staffCanChange(slot.startsAt.slice(0,10)))) return alert('Ажилтан зөвхөн өнөөдөр, маргаашийн цагт захиалга бүртгэнэ. Бусад өдрийг сонголтоос хасна уу.');
+  if (slots.some(slot => !staffCanChange(slot.startsAt.slice(0,10)))) return alert('Ажилтан өнгөрсөн өдөрт захиалга бүртгэхгүй. Тэр өдрийг сонголтоос хасна уу.');
   button.disabled = true;
 
   try {
@@ -3817,7 +3918,7 @@ async function openBookingPayment(booking, rows = null, method = 'cash') {
 
 /* ── admin: correct an existing appointment (customer, device, time) ── */
 async function deleteBooking(booking, button) {
-  if (!staffCanChange(booking.booked_date)) return alert('Ажилтан зөвхөн өнөөдөр, маргаашийн захиалгыг устгана.');
+  if (!staffCanChange(booking.booked_date)) return alert('Ажилтан өнгөрсөн өдрийн захиалгыг устгахгүй.');
   const paid = booking.payment_status === 'paid';
   if (paid && !isAdminUser()) return alert('Төлбөр бүртгэгдсэн захиалгыг зөвхөн админ устгана.');
   const what = `${booking.customer_name} · ${booking.service || ''} · ${booking.booked_date || ''} ${booking.booked_time || ''}`;
@@ -3833,7 +3934,7 @@ async function deleteBooking(booking, button) {
 }
 
 function openBookingEdit(booking) {
-  if (!staffCanChange(booking.booked_date)) return alert('Ажилтан зөвхөн өнөөдөр, маргаашийн захиалгыг засна.');
+  if (!staffCanChange(booking.booked_date)) return alert('Ажилтан өнгөрсөн өдрийн захиалгыг засахгүй.');
   let panel = $("bkEditForm");
   if (!panel) {
     panel = document.createElement('div');
@@ -3866,7 +3967,7 @@ function openBookingEdit(booking) {
     .sort((a, b) => calendarOf(a) - calendarOf(b) || Number(!!a.parent_id) - Number(!!b.parent_id) || Number(a.sort) - Number(b.sort))
     .forEach(s => svc.add(new Option((s.parent_id ? '— ' : '') + s.name, String(s.id))));
   svc.value = String(booking.service_id || '');
-  { const days = isAdminUser() ? null : staffBookingDays(); $("bkEditDate").min = days ? days[1] : ''; $("bkEditDate").max = days ? days[2] : ''; }
+  $("bkEditDate").min = isAdminUser() ? '' : bookingDateToday(); $("bkEditDate").max = '';
   const paid = booking.payment_status === 'paid';
   ['bkEditService','bkEditDate','bkEditTime'].forEach(id => { $(id).disabled = paid; });
   $("bkEditSave").onclick = async () => {
@@ -3877,7 +3978,7 @@ function openBookingEdit(booking) {
     const patch = { customer_name: name, phone, note: $("bkEditNote").value.trim() || null };
     if (!paid) {
       if (!$("bkEditDate").value || !$("bkEditTime").value) return alert('Өдөр, цагаа оруулна уу.');
-      if (!staffCanChange($("bkEditDate").value)) return alert('Ажилтан зөвхөн өнөөдөр, маргаашийн цаг руу засна.');
+      if (!staffCanChange($("bkEditDate").value)) return alert('Ажилтан өнгөрсөн өдөр рүү шилжүүлэхгүй.');
       patch.service_id = Number(svc.value);
       patch.starts_at = `${$("bkEditDate").value}T${$("bkEditTime").value.slice(0,5)}:00+08:00`;
     }
@@ -5731,7 +5832,7 @@ function asstSlot(service, day, time, except = null) {
 /* the same insert the booking form makes, for one slot */
 async function asstSaveBooking({ name, phone, service, day, time, kind }) {
   asstDraft = null;
-  if (!staffCanChange(day)) return asstBad("Ажилтан зөвхөн өнөөдөр, маргаашийн цагт захиалга бүртгэнэ.");
+  if (!staffCanChange(day)) return asstBad("Ажилтан өнгөрсөн өдөрт захиалга бүртгэхгүй.");
   const who = asstEmployee();
   if (!who.ok) return;
   const normalized = normalizePhone(phone);
@@ -5839,7 +5940,7 @@ function asstStatus(parsed, line, status) {
 function asstDelete(parsed, line) {
   const rows = asstNarrow(asstRowsOf(parsed), { day: parsed.date, time: parsed.time, service: parsed.service });
   asstPick(parsed, line, rows, "Аль захиалгыг устгах вэ?", (booking) => {
-    if (!staffCanChange(asstDay(booking))) return asstBad("Ажилтан зөвхөн өнөөдөр, маргаашийн захиалгыг устгана.");
+    if (!staffCanChange(asstDay(booking))) return asstBad("Ажилтан өнгөрсөн өдрийн захиалгыг устгахгүй.");
     const paid = booking.payment_status === "paid";
     if (paid && !isAdminUser()) return asstBad("Төлбөр бүртгэгдсэн захиалгыг зөвхөн админ устгана.");
     asstConfirm("Энэ захиалгыг бүрмөсөн устгах уу? Буцаах боломжгүй." + (paid ? "\nТөлбөр нь бүртгэгдсэн: борлуулалтын бичлэг архивлагдаж, тайлангаас хасагдана." : ""), [
@@ -5876,7 +5977,7 @@ function asstMove(parsed, line) {
     const service = toService || current;
     const day = toDay || asstDay(booking);
     if (!service) return asstBad("Энэ захиалгын үйлчилгээ олдсонгүй. Захиалга хуудаснаас засна уу.");
-    if (!staffCanChange(asstDay(booking)) || !staffCanChange(day)) return asstBad("Ажилтан зөвхөн өнөөдөр, маргаашийн захиалгыг, мөн тэр өдрүүд рүү л засна.");
+    if (!staffCanChange(asstDay(booking)) || !staffCanChange(day)) return asstBad("Ажилтан өнгөрсөн өдрийн захиалгыг засахгүй, өнгөрсөн өдөр рүү шилжүүлэхгүй.");
 
     const phone = booking.phone || parsed.phone;
     if (!phone) return asstAsk(line, `${asstBookingLine(booking)}\n\nЭнэ захиалгад утас бүртгэгдээгүй. Захиалга засахад систем утас шаарддаг тул утасны дугаарыг нь бичнэ үү.`);
