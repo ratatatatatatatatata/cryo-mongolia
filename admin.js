@@ -3,6 +3,7 @@ import { setupGlobalSearch } from "./global-search.js";
 import { setupPhoneInputs } from "./phone-input.js";
 import { setupShiftClose } from "./shift-close.js";
 import { setupChecklist } from "./checklist.js";
+import { setupOrderComposer } from "./order-composer.js";
 import { askAi, aiAvailable, aiPayload } from "./assistant-ai.js";
 import { newWebBookings, announceWebBookings, clearWebBookingBadge } from "./booking-alerts.js";
 import { previousCustomers } from "./booking-packages.js";
@@ -94,6 +95,7 @@ let selectedAttendanceDate = localDateKey(new Date());
 let sharedStaffId = null;
 let paymentBooking = null;
 let checklist = null;
+let orders = null;
 window.addEventListener('cryo:booking-updated',({detail})=>{const row=cache.bookings.find(b=>b.id===detail?.id);if(row)Object.assign(row,detail);renderBookings();});
 
 window.addEventListener("cryo:sale-saved", ({ detail: sale }) => {
@@ -283,6 +285,15 @@ async function route() {
     sb, isAdmin: isAdminUser, employee: bookingEmployee, staff: () => cache.staff, alert, confirm,
     onEmployeeNeeded: () => $("sharedStaffSelect")?.focus?.(),
   });
+  if (!orders) {
+  orders = setupOrderComposer({
+    sb, isAdmin: isAdminUser, employee: bookingEmployee, alert, confirm,
+    getServices: () => cache.services, getPackages: () => cache.packages,
+    getCustomers: () => previousCustomers(cache.customers, cache.bookings, cache.sales),
+    onSaved: async () => { await refreshCustomers(); if (isAdminUser()) { const r = await fetchAll(() => sb.from("sales").select("*").is("archived_at", null).order("sale_date", { ascending: false }).order("id", { ascending: false })); if (!r.error) { cache.sales = r.data; renderReports(); renderLedger(); } } },
+  });
+  $("todayNewOrder")?.addEventListener("click", () => switchView("orders"));
+  }
   setupGlobalSearch({
     getData: () => ({ customers: cache.customers, bookings: cache.bookings, contracts: contractRows(), sales: cache.sales }),
     switchView, money, today: bookingDateToday,
@@ -422,6 +433,7 @@ function wireNav() {
       if(v==="bookings")clearWebBookingBadge();
       if(v==="reports")void loadTodayMoneyReport();
       if(v==="checklist")void checklist?.load();
+      if(v==="orders"){orders?.render();void orders?.loadOrders();}
     });
   });
 }
@@ -444,6 +456,7 @@ function switchView(view) {
   if(view==="bookings")clearWebBookingBadge();
   if(view==="reports")void loadTodayMoneyReport();
   if(view==="checklist")void checklist?.load();
+  if(view==="orders"){orders?.render();void orders?.loadOrders();}
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 

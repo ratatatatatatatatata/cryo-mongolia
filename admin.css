@@ -567,3 +567,19 @@ tr.booking-new td{background:var(--accent-soft)}
 .ck-details,.ck-meta{font-size:12px;color:var(--text-muted)}
 .ck-note{max-width:520px}
 tr.ck-current td{background:var(--accent-soft)}
+
+/* ── Services, packages, price, discount, payment ── */
+.oc-services{display:grid;gap:10px;margin:8px 0 14px;max-height:320px;overflow:auto}
+.oc-group-name{font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--text-muted);margin-bottom:4px}
+.oc-chips{display:flex;flex-wrap:wrap;gap:6px}
+.oc-qty{display:flex;gap:4px;align-items:center}
+.oc-qty input{width:70px;text-align:center}
+.oc-lines input.ctl.sm[type=number]{max-width:140px}
+.oc-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:16px 0}
+.oc-sum{border:1px solid var(--border-mid);border-radius:12px;padding:10px 12px;display:grid;gap:2px;background:var(--bg-card)}
+.oc-sum span{font-size:11.5px;color:var(--text-muted)}
+.oc-sum strong{font-size:18px}
+.oc-sum.total{border-color:var(--accent)}
+.oc-sum.due{border-color:var(--gold)}
+td.oc-due{color:var(--gold);font-weight:700}
+[data-panel="orders"] [hidden],[data-panel="checklist"] [hidden]{display:none!important}

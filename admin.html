@@ -93,6 +93,7 @@
 
     <div class="nav-group">Өдөр тутам</div>
     <button class="nav-item" data-view="bookings" id="navBookings"><span class="ic">▤</span> Өнөөдөр, захиалга</button>
+    <button class="nav-item" data-view="orders" id="navOrders"><span class="ic">₮</span> Үйлчилгээ, багц, төлбөр</button>
     <button class="nav-item" data-view="checklist" id="navChecklist"><span class="ic">☑</span> Өдрийн checklist</button>
     <button class="nav-item" data-view="customers" id="navCustomers"><span class="ic">♙</span> Үйлчлүүлэгчид</button>
     <button class="nav-item" data-view="packages" id="navPackages"><span class="ic">◎</span> Багц</button>
@@ -695,6 +696,7 @@
           <div class="reception-actions">
             <button id="todayNewBooking" type="button" class="btn-sm primary">+ Цаг захиалах</button>
             <button id="todayWalkIn" type="button" class="btn-sm ghost">Утасгүй ирсэн хүн</button>
+            <button id="todayNewOrder" type="button" class="btn-sm ghost">+ Багц / төлбөр</button>
           </div>
         </div>
         <div class="reception-filters" id="todayStages" role="group" aria-label="Өнөөдрийн ирэлт шүүх">
@@ -792,6 +794,76 @@
             <th>Огноо / цаг</th><th>Дүн</th><th>Төлөв</th><th>Төлөлт</th><th>Үйлчилгээ үзүүлсэн</th><th>Бүртгэсэн</th><th>Нэмэлт тэмдэглэл</th>
           </tr></thead>
           <tbody id="bkBody"></tbody>
+        </table></div>
+      </div>
+    </section>
+
+    <!-- ── ORDERS: services, packages, price, discount, payment ── -->
+    <section class="view" data-panel="orders">
+      <div class="page-head">
+        <div>
+          <div class="page-title">Үйлчилгээ, багц, төлбөр</div>
+          <div class="page-sub">Үйлчлүүлэгч → үйлчилгээ, тоо → үнэ, хөнгөлөлт → төлбөр. Бүгд нэг дор.</div>
+        </div>
+      </div>
+      <div class="panel oc-form">
+        <div class="form-sub">1. Үйлчлүүлэгч</div>
+        <div class="form-grid">
+          <div class="field"><label for="ocCustomer">Нэр (латин, кирилл аль ч) *</label><input class="ctl" id="ocCustomer" maxlength="160"></div>
+          <div class="field"><label for="ocPhone">Утас</label><input class="ctl" id="ocPhone" type="tel" maxlength="30"></div>
+          <div class="field"><label for="ocPeople">Хүний тоо</label><input class="ctl" id="ocPeople" type="number" min="1" max="500" value="1"><small id="ocPeopleNote"></small></div>
+          <div class="field"><label for="ocPayer">Төлөгч</label><select class="ctl" id="ocPayer"><option value="person">Хувь хүн</option><option value="organization">Байгууллага</option></select></div>
+          <div class="field" id="ocOrgField" hidden><label for="ocOrg">Байгууллагын нэр *</label><input class="ctl" id="ocOrg" maxlength="200"></div>
+          <div class="field"><label for="ocDate">Огноо</label><input class="ctl" id="ocDate" type="date"></div>
+        </div>
+        <div class="form-sub">2. Үйлчилгээ</div>
+        <div class="form-grid">
+          <div class="field"><label for="ocKind">Төрөл</label><select class="ctl" id="ocKind"><option value="single">Нэг удаагийн үйлчилгээ (багцгүй)</option><option value="package">Багц — эрх үлдэнэ</option></select></div>
+          <div class="field"><label for="ocTemplate">Бэлэн багцаас сонгох</label><select class="ctl" id="ocTemplate"></select></div>
+          <div class="field" id="ocPkgNameField" hidden><label for="ocPkgName">Багцын нэр</label><input class="ctl" id="ocPkgName" maxlength="120" placeholder="Хоосон бол үйлчилгээнүүдээр нэрлэнэ"></div>
+        </div>
+        <div class="field"><label for="ocServiceSearch">Үйлчилгээ хайх, дарж нэмэх</label><input class="ctl" id="ocServiceSearch" type="search" placeholder="Cryo, Red light, бариа…"></div>
+        <div id="ocServices" class="oc-services"></div>
+        <div class="tbl-wrap"><table class="tbl oc-lines">
+          <thead><tr><th>Үйлчилгээ</th><th>Тоо (1 хүнд)</th><th>Нэгж үнэ ₮</th><th>Дүн</th><th></th></tr></thead>
+          <tbody id="ocLines"></tbody>
+        </table></div>
+        <div class="form-sub">3. Үнэ, хөнгөлөлт</div>
+        <div class="form-grid">
+          <div class="field"><label for="ocOverride">Нийт дүнг өөрчлөх ₮</label><input class="ctl" id="ocOverride" type="number" min="0" step="1000" placeholder="Хоосон бол автоматаар"></div>
+          <div class="field"><label for="ocDiscountType">Хөнгөлөлт</label><select class="ctl" id="ocDiscountType"><option value="percent">Хувиар (%)</option><option value="amount">Мөнгөн дүнгээр (₮)</option></select></div>
+          <div class="field"><label for="ocDiscountValue">Хөнгөлөлтийн хэмжээ</label><input class="ctl" id="ocDiscountValue" type="number" min="0" step="1"></div>
+          <div class="field" id="ocReasonField" hidden><label for="ocReason">Хөнгөлөлтийн шалтгаан *</label><input class="ctl" id="ocReason" maxlength="500"></div>
+        </div>
+        <div class="form-sub">4. Төлбөр</div>
+        <div class="form-grid">
+          <div class="field"><label for="ocPayMode">Хэрхэн төлөх</label><select class="ctl" id="ocPayMode"><option value="full">Бүтэн төлөх</option><option value="split">Хувааж / урьдчилгаа төлөх</option><option value="later">Дараа төлөх</option></select></div>
+          <div class="field" id="ocFullMethodField"><label for="ocFullMethod">Төлбөрийн хэлбэр</label><select class="ctl" id="ocFullMethod"><option value="cash">Бэлэн</option><option value="khan">Хаан</option><option value="golomt">Голомт</option><option value="invoice">Нэхэмжлэх</option><option value="barter">Бартер</option></select></div>
+          <div class="field"><label for="ocNote">Тэмдэглэл</label><input class="ctl" id="ocNote" maxlength="1000"></div>
+        </div>
+        <div class="form-grid" id="ocSplit" hidden><div class="field"><label for="ocPay_cash">Бэлэн</label><input class="ctl" id="ocPay_cash" type="number" min="0" step="1000"></div><div class="field"><label for="ocPay_khan">Хаан</label><input class="ctl" id="ocPay_khan" type="number" min="0" step="1000"></div><div class="field"><label for="ocPay_golomt">Голомт</label><input class="ctl" id="ocPay_golomt" type="number" min="0" step="1000"></div><div class="field"><label for="ocPay_invoice">Нэхэмжлэх</label><input class="ctl" id="ocPay_invoice" type="number" min="0" step="1000"></div><div class="field"><label for="ocPay_barter">Бартер</label><input class="ctl" id="ocPay_barter" type="number" min="0" step="1000"></div></div>
+        <div class="oc-summary">
+          <div class="oc-sum"><span>Үнийн дүн</span><strong id="ocSubtotal">₮0</strong></div>
+          <div class="oc-sum"><span>Хөнгөлөлт</span><strong id="ocDiscountShow">₮0</strong></div>
+          <div class="oc-sum total"><span>Нийт төлөх</span><strong id="ocTotal">₮0</strong></div>
+          <div class="oc-sum"><span>Одоо төлж буй</span><strong id="ocPaid">₮0</strong></div>
+          <div class="oc-sum"><span>Үлдэгдэл</span><strong id="ocBalance">₮0</strong></div>
+        </div>
+        <div class="form-actions"><button class="btn-sm primary" id="ocSave" type="button">Бүртгэх</button><button class="btn-sm ghost" id="ocReset" type="button">Цэвэрлэх</button><span id="ocSaveStatus" role="status" class="page-sub"></span></div>
+      </div>
+      <div class="panel" id="ocPayPanel" hidden>
+        <div class="panel-head"><div class="panel-title" id="ocPayTitle">Үлдэгдэл төлөх</div></div>
+        <div class="form-grid"><div class="field"><label for="ocRest_cash">Бэлэн</label><input class="ctl" id="ocRest_cash" type="number" min="0" step="1000"></div><div class="field"><label for="ocRest_khan">Хаан</label><input class="ctl" id="ocRest_khan" type="number" min="0" step="1000"></div><div class="field"><label for="ocRest_golomt">Голомт</label><input class="ctl" id="ocRest_golomt" type="number" min="0" step="1000"></div><div class="field"><label for="ocRest_invoice">Нэхэмжлэх</label><input class="ctl" id="ocRest_invoice" type="number" min="0" step="1000"></div><div class="field"><label for="ocRest_barter">Бартер</label><input class="ctl" id="ocRest_barter" type="number" min="0" step="1000"></div><div class="field"><label for="ocRestNote">Тэмдэглэл</label><input class="ctl" id="ocRestNote" maxlength="500"></div></div>
+        <div class="form-actions"><button class="btn-sm primary" id="ocRestSave" type="button">Төлбөр бүртгэх</button><button class="btn-sm ghost" id="ocRestCancel" type="button">Болих</button><span id="ocRestStatus" role="status"></span></div>
+      </div>
+      <div class="panel-head"><div class="panel-title">Бүртгэлүүд, үлдэгдэл</div>
+        <div class="filters"><input class="ctl sm" id="ocOrderSearch" type="search" placeholder="Нэр, утас, дугаар"><label class="staff-check"><input type="checkbox" id="ocOnlyDue"><span>Зөвхөн үлдэгдэлтэй</span></label><span class="page-sub" id="ocDueTotal"></span></div>
+      </div>
+      <p class="page-sub" id="ocOrdersStatus" role="status"></p>
+      <div class="panel" style="padding:0;overflow:hidden;">
+        <div class="tbl-wrap"><table class="tbl">
+          <thead><tr><th>Огноо</th><th>Үйлчлүүлэгч</th><th>Үйлчилгээ</th><th>Нийт</th><th>Төлсөн</th><th>Үлдэгдэл</th><th></th></tr></thead>
+          <tbody id="ocOrders"></tbody>
         </table></div>
       </div>
     </section>
