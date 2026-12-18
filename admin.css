@@ -426,6 +426,7 @@ tr.review td{background:rgba(255,180,80,.05)}
 .asst-msg.bot{align-self:flex-start;color:var(--text-primary);background:var(--glass-2);border:1px solid var(--border);border-bottom-left-radius:4px}
 .asst-msg.bot.ok{border-color:rgba(110,231,183,.45)}
 .asst-msg.bot.bad{border-color:rgba(255,122,122,.45)}
+.asst-msg.bot.muted{color:var(--text-secondary,#9fb3c8);font-size:.92em;border-style:dashed}
 .asst-msg b{color:var(--ice-100);font-weight:700}
 .asst-card{display:grid;gap:3px;margin-top:6px;padding:10px 12px;border-radius:10px;background:rgba(0,0,0,.25);border:1px solid var(--border-mid)}
 .asst-card span{font-size:12px;color:var(--text-muted)}
