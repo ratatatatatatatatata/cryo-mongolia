@@ -553,3 +553,17 @@ tr.booking-new td{background:var(--accent-soft)}
 .registrar small{display:block;color:var(--text-muted);font-size:11px;margin-top:2px}
 #bkFilters{flex-wrap:wrap;gap:6px}
 #bkFilters select.ctl{width:auto;max-width:220px;flex:0 0 auto}
+
+/* ── Daily checklist ── */
+.ck-progress{height:8px;border-radius:99px;background:var(--bg-subtle);overflow:hidden;margin:14px 0 6px}
+.ck-progress-bar{height:100%;background:var(--accent);transition:width .3s var(--ease)}
+.ck-shift{margin:16px 0 6px;font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--text-muted)}
+.ck-row{display:flex;gap:12px;align-items:flex-start;padding:10px 12px;border:1px solid var(--border-mid);border-radius:12px;margin-bottom:6px;background:var(--bg-card)}
+.ck-row.done{border-color:rgba(130,214,140,.45)}
+.ck-row.done .ck-title{text-decoration:line-through;opacity:.75}
+.ck-row input[type=checkbox]{width:22px;height:22px;margin-top:2px;accent-color:var(--accent);flex:0 0 auto}
+.ck-body{flex:1;display:grid;gap:4px}
+.ck-title{font-weight:700}
+.ck-details,.ck-meta{font-size:12px;color:var(--text-muted)}
+.ck-note{max-width:520px}
+tr.ck-current td{background:var(--accent-soft)}

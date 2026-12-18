@@ -93,6 +93,7 @@
 
     <div class="nav-group">Өдөр тутам</div>
     <button class="nav-item" data-view="bookings" id="navBookings"><span class="ic">▤</span> Өнөөдөр, захиалга</button>
+    <button class="nav-item" data-view="checklist" id="navChecklist"><span class="ic">☑</span> Өдрийн checklist</button>
     <button class="nav-item" data-view="customers" id="navCustomers"><span class="ic">♙</span> Үйлчлүүлэгчид</button>
     <button class="nav-item" data-view="packages" id="navPackages"><span class="ic">◎</span> Багц</button>
     <button class="nav-item" data-view="giftCards" id="navGiftCards"><span class="ic">❖</span> Бэлгийн карт</button>
@@ -792,6 +793,53 @@
           </tr></thead>
           <tbody id="bkBody"></tbody>
         </table></div>
+      </div>
+    </section>
+
+    <!-- ── DAILY CHECKLIST ── -->
+    <section class="view" data-panel="checklist">
+      <div class="page-head">
+        <div>
+          <div class="page-title">Өдрийн checklist</div>
+          <div class="page-sub">Өдөр тутмын ажил · хэн, хэзээ хийсэн · тэмдэглэл</div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="form-grid">
+          <div class="field"><label for="ckDate">Өдөр</label><input class="ctl" type="date" id="ckDate"></div>
+          <div style="display:flex;gap:8px;align-items:flex-end"><button class="btn-sm ghost" id="ckRefresh" type="button">Шинэчлэх</button><span class="page-sub" id="ckDayNote"></span></div>
+        </div>
+        <div class="ck-progress"><div class="ck-progress-bar" id="ckProgressBar"></div></div>
+        <p class="t-strong" id="ckProgress"></p>
+        <p class="page-sub" id="ckStatus" role="status"></p>
+        <div id="ckList"></div>
+      </div>
+      <div class="panel-head"><div class="panel-title">Өмнөх өдрүүдийн гүйцэтгэл</div></div>
+      <div class="panel" style="padding:0;overflow:hidden;">
+        <div class="tbl-wrap"><table class="tbl">
+          <thead><tr><th>Өдөр</th><th>Хийсэн</th><th>Гүйцэтгэл</th><th>Хийгээгүй ажил</th></tr></thead>
+          <tbody id="ckHistory"></tbody>
+        </table></div>
+      </div>
+      <div id="ckManage" hidden>
+        <div class="panel-head"><div class="panel-title">Ажлын жагсаалт (админ)</div></div>
+        <div class="panel">
+          <input type="hidden" id="ckItemId">
+          <div class="form-grid">
+            <div class="field"><label for="ckItemTitle">Ажил *</label><input class="ctl" id="ckItemTitle" maxlength="200"></div>
+            <div class="field"><label for="ckItemDetails">Тайлбар</label><input class="ctl" id="ckItemDetails" maxlength="1000"></div>
+            <div class="field"><label for="ckItemShift">Ээлж</label><select class="ctl" id="ckItemShift"><option value="any">Өдөржин</option><option value="morning">Өглөө</option><option value="evening">Орой</option></select></div>
+            <div class="field"><label for="ckItemStaff">Хариуцсан ажилтан</label><select class="ctl" id="ckItemStaff"></select></div>
+            <div class="field"><label for="ckItemSort">Дараалал</label><input class="ctl" id="ckItemSort" type="number" min="0" step="1"></div>
+          </div>
+          <div class="form-actions"><button class="btn-sm primary" id="ckItemSave" type="button">Ажил нэмэх</button><button class="btn-sm ghost" id="ckItemCancel" type="button" hidden>Болих</button></div>
+        </div>
+        <div class="panel" style="padding:0;overflow:hidden;">
+          <div class="tbl-wrap"><table class="tbl">
+            <thead><tr><th>Ажил</th><th>Ээлж</th><th>Хариуцагч</th><th>Дараалал</th><th></th></tr></thead>
+            <tbody id="ckItems"></tbody>
+          </table></div>
+        </div>
       </div>
     </section>
 

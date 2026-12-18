@@ -2,6 +2,7 @@ import { notify as alert, ask as confirm, askText as prompt } from "./admin-dial
 import { setupGlobalSearch } from "./global-search.js";
 import { setupPhoneInputs } from "./phone-input.js";
 import { setupShiftClose } from "./shift-close.js";
+import { setupChecklist } from "./checklist.js";
 import { askAi, aiAvailable, aiPayload } from "./assistant-ai.js";
 import { newWebBookings, announceWebBookings, clearWebBookingBadge } from "./booking-alerts.js";
 import { previousCustomers } from "./booking-packages.js";
@@ -92,6 +93,7 @@ let attendanceStaff = "all";
 let selectedAttendanceDate = localDateKey(new Date());
 let sharedStaffId = null;
 let paymentBooking = null;
+let checklist = null;
 window.addEventListener('cryo:booking-updated',({detail})=>{const row=cache.bookings.find(b=>b.id===detail?.id);if(row)Object.assign(row,detail);renderBookings();});
 
 window.addEventListener("cryo:sale-saved", ({ detail: sale }) => {
@@ -277,6 +279,10 @@ async function route() {
     getSales: () => cache.sales, getBookings: () => cache.bookings, today: bookingDateToday, money,
     staffName: () => (isSharedStaffAccount() ? cache.staff.find((s) => Number(s.id) === Number(sharedStaffId))?.name : "") || "",
   });
+  checklist ??= setupChecklist({
+    sb, isAdmin: isAdminUser, employee: bookingEmployee, staff: () => cache.staff, alert, confirm,
+    onEmployeeNeeded: () => $("sharedStaffSelect")?.focus?.(),
+  });
   setupGlobalSearch({
     getData: () => ({ customers: cache.customers, bookings: cache.bookings, contracts: contractRows(), sales: cache.sales }),
     switchView, money, today: bookingDateToday,
@@ -415,6 +421,7 @@ function wireNav() {
       syncSharedStaffPickerVisibility(v);
       if(v==="bookings")clearWebBookingBadge();
       if(v==="reports")void loadTodayMoneyReport();
+      if(v==="checklist")void checklist?.load();
     });
   });
 }
@@ -436,6 +443,7 @@ function switchView(view) {
   syncSharedStaffPickerVisibility(view);
   if(view==="bookings")clearWebBookingBadge();
   if(view==="reports")void loadTodayMoneyReport();
+  if(view==="checklist")void checklist?.load();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
