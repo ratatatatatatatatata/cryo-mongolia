@@ -546,6 +546,7 @@ tr.review td{background:rgba(255,180,80,.05)}
 .fresh-card .fresh-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
 .src-badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:10.5px;font-weight:700;letter-spacing:.04em;border:1px solid var(--border-mid)}
 .src-badge.src-web{background:rgba(88,198,255,.16);color:#8fd8ff;border-color:rgba(88,198,255,.45)}
+.src-badge.src-org{background:rgba(196,140,255,.16);color:#d6b4ff;border-color:rgba(196,140,255,.45)}
 .src-badge.src-staff{background:rgba(130,214,140,.14);color:#a6e3ae;border-color:rgba(130,214,140,.4)}
 .src-badge.src-import{background:var(--bg-subtle);color:var(--text-muted)}
 .new-badge{display:inline-block;padding:1px 7px;border-radius:99px;font-size:10px;font-weight:800;letter-spacing:.08em;color:#03121e;background:var(--accent)}

@@ -1477,3 +1477,9 @@ body{
 .qpay-banks{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px;margin-top:14px;max-height:200px;overflow:auto}
 .qpay-bank{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;border:1px solid rgba(110,196,255,.2);font-size:12px;color:var(--text-primary);text-decoration:none}
 .qpay-bank img{border-radius:6px}
+
+/* Website booking: person or organization */
+.who-switch{display:flex;gap:6px;margin-bottom:14px;padding:4px;border-radius:999px;background:rgba(127,127,127,.12);width:max-content}
+.who-btn{border:0;background:transparent;padding:7px 16px;border-radius:999px;font:inherit;font-size:13px;font-weight:600;color:var(--text-muted);cursor:pointer}
+.who-btn.active{background:var(--accent,#169f90);color:#fff}
+.org-only[hidden],.person-only[hidden]{display:none!important}

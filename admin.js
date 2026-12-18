@@ -1694,7 +1694,7 @@ function renderBookings() {
     // a typed date range wins over the «Өнөөдөр ба цаашид» scope
     .filter(b => (bkFrom || bkTo) || bkScope === 'all' || (bkScope === 'today' ? b.booked_date === today : (b.booked_date || today) >= today))
     .filter(b => !oldest || (b.booked_date || today) >= oldest)
-    .filter(b => bkSource === 'all' || bookingSource(b) === bkSource)
+    .filter(b => bkSource === 'all' || (bkSource === 'org' ? !!b.organization : bookingSource(b) === bkSource))
     .filter((b) => bkDevice === "all" || String(bookingCalendar(b)) === bkDevice)
     .sort((a, b) => String(a.starts_at || '').localeCompare(String(b.starts_at || '')));
 
@@ -1843,6 +1843,12 @@ function renderBookings() {
   });
 }
 
+function orgBadge(b) {
+  const tag = document.createElement('span'); tag.className = 'src-badge src-org';
+  tag.textContent = `Байгууллага · ${Number(b.headcount) || 1} хүн`; tag.title = b.organization || '';
+  return tag;
+}
+
 /* «Бүртгэсэн» column: website or staff, who typed it in, and when. */
 function registrarCell(b) {
   const td = document.createElement('td'); td.className = 'registrar';
@@ -1850,6 +1856,7 @@ function registrarCell(b) {
   badge.className = `src-badge src-${source}`; badge.textContent = SOURCE_LABEL[source] || source;
   const who = registrarName(b, cache.staff);
   td.append(badge);
+  if (b.organization) td.append(' ', orgBadge(b));
   if (who) td.append(' ', who);
   if (b.created_at) { const when = document.createElement('small'); when.textContent = ubStamp(b.created_at); when.title = ago(b.created_at); td.append(when); }
   return td;
@@ -1881,6 +1888,7 @@ function renderFreshBookings() {
     const top = document.createElement('div'); top.className = 'fresh-top';
     const badge = document.createElement('span'); badge.className = `src-badge src-${g.source}`; badge.textContent = SOURCE_LABEL[g.source] || g.source;
     top.append(badge);
+    if (first.organization) top.append(orgBadge(first));
     if (isBrandNew(g, now)) { const n = document.createElement('span'); n.className = 'new-badge'; n.textContent = 'ШИНЭ'; top.append(n); }
     const dep = depositState(first);
     if (dep === 'paid') { const d = document.createElement('span'); d.className = 'src-badge src-staff'; d.textContent = `УРЬДЧИЛГАА ${money(first.deposit)} · ${first.bank || ''}`; top.append(d); }
@@ -1889,7 +1897,7 @@ function renderFreshBookings() {
     const when = document.createElement('span'); when.className = 'fresh-when'; when.textContent = ago(g.createdAt, now); when.title = ubStamp(g.createdAt);
     top.append(when);
     const name = document.createElement('div'); name.className = 't-strong';
-    name.textContent = `${first.customer_name || '—'}${first.phone ? ' · ' + first.phone : ''}`;
+    name.textContent = `${first.organization ? first.organization + ' · ' : ''}${first.customer_name || '—'}${first.phone ? ' · ' + first.phone : ''}`;
     const what = document.createElement('div');
     const svc = b => cache.services.find(s => Number(s.id) === Number(b.service_id))?.name || b.service || '';
     what.textContent = g.rows.map(b => `${b.booked_date === today ? 'Өнөөдөр' : fmtDate(b.booked_date)} ${b.booked_time || ''} ${svc(b)}`.trim()).join(' · ');

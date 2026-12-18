@@ -780,7 +780,7 @@
         <div class="filters" id="bkFilters">
           <select class="ctl sm" id="bkScope" aria-label="Хугацаа"><option value="upcoming">Өнөөдөр ба цаашид</option><option value="today">Зөвхөн өнөөдөр</option><option value="all">Бүх хугацаа</option></select>
           <select class="ctl sm" id="bkOrder" aria-label="Эрэмбэ"><option value="time">Цагийн дарааллаар</option><option value="created">Шинэ бүртгэл эхэнд</option></select>
-          <select class="ctl sm" id="bkSource" aria-label="Эх сурвалж"><option value="all">Вэб + ажилтан</option><option value="web">Зөвхөн вэб</option><option value="staff">Зөвхөн ажилтан</option></select>
+          <select class="ctl sm" id="bkSource" aria-label="Эх сурвалж"><option value="all">Вэб + ажилтан</option><option value="web">Зөвхөн вэб</option><option value="staff">Зөвхөн ажилтан</option><option value="org">Байгууллага</option></select>
           <select class="ctl sm" id="bkDevice" aria-label="Төхөөрөмжөөр шүүх" hidden><option value="all">Бүх төхөөрөмж</option></select>
           <button class="chip-btn on" data-status="all">Бүгд</button>
           <button class="chip-btn" data-status="pending">Хүлээгдэж буй</button>
@@ -866,6 +866,13 @@
         <div class="tbl-wrap"><table class="tbl">
           <thead><tr><th>Огноо</th><th>Үйлчлүүлэгч</th><th>Үйлчилгээ</th><th>Нийт</th><th>Төлсөн</th><th>Үлдэгдэл</th><th></th></tr></thead>
           <tbody id="ocOrders"></tbody>
+        </table></div>
+      </div>
+      <div class="panel-head"><div class="panel-title">Байгууллагын ашиглалт, тооцоо</div><span class="page-sub" id="ocOrgSub"></span></div>
+      <div class="panel" style="padding:0;overflow:hidden;">
+        <div class="tbl-wrap"><table class="tbl">
+          <thead><tr><th>Байгууллага</th><th>Холбогдох</th><th>Захиалга</th><th>Хүн</th><th>Дараагийн</th><th>Нийт</th><th>Төлсөн</th><th>Үлдэгдэл</th></tr></thead>
+          <tbody id="ocOrgs"></tbody>
         </table></div>
       </div>
     </section>

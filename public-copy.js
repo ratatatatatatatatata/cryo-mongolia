@@ -291,6 +291,20 @@ QPay QR код	QPay QR code
 Болих	Cancel
 Төлсөн, шалгах	I have paid, check
 Таны цаг амжилттай баталгаажлаа	Your booking is confirmed
+Хэн захиалж байна	Who is booking
+Хувь хүн	Person
+Байгууллага	Organization
+Байгууллагын нэр	Organization name
+Холбогдох хүний нэр	Contact person
+Хүний тоо	Number of people
+Нэмэлт хүсэлт	Anything else
+Заавал биш	Optional
+Урьдчилгаа шаардлагагүй. Бид тантай холбогдож цагийг баталгаажуулан, нэхэмжлэх илгээнэ.	No deposit needed. We will call to confirm the time and send an invoice.
+Захиалга илгээх →	Send booking →
+Байгууллагын захиалга хүлээн авлаа	We have your organization's booking
+Бид тантай удахгүй холбогдож цагийг баталгаажуулна.	We will contact you shortly to confirm the time.
+Хүний тоог 1–500 хооронд оруулна уу	Enter between 1 and 500 people
+хүн	people
 Урьдчилгаа төлөгдлөө. Тохирсон цагтаа ирээрэй.	The deposit is paid. See you at your booked time.
 Тоног төхөөрөмжийн үйлчилгээ	Equipment treatments
 Бариа засал	Massage

@@ -253,6 +253,64 @@ function whenText() {
   return `${d.getMonth() + 1}-р сарын ${d.getDate()} (${WD[d.getDay()]}) · ${bk.time}`;
 }
 
+function setBookingWho(org) {
+  bk.org = !!org;
+  [["whoPerson", !bk.org], ["whoOrg", bk.org]].forEach(([id, on]) => {
+    const b = document.getElementById(id);
+    if (b) { b.classList.toggle("active", on); b.setAttribute("aria-selected", String(on)); }
+  });
+  document.querySelectorAll(".org-only").forEach((el) => { el.hidden = !bk.org; });
+  document.querySelectorAll(".person-only").forEach((el) => { el.hidden = bk.org; });
+  setText("b_name_label", bk.org ? "Холбогдох хүний нэр" : "Нэр");
+}
+
+function submitBooking() {
+  return bk.org ? submitOrgBooking() : startPayment();
+}
+
+async function submitOrgBooking() {
+  const organization = document.getElementById("b_org")?.value.trim();
+  const name = document.getElementById("b_name")?.value.trim();
+  const phone = cleanPhone(document.getElementById("b_phone")?.value);
+  const headcount = Math.round(Number(document.getElementById("b_count")?.value));
+  const note = document.getElementById("b_note")?.value.trim() || "";
+  if (!organization) return shakeInput("b_org");
+  if (!name) return shakeInput("b_name");
+  if (!phone) { showToast("Утасны дугаараа 8 оронтойгоор оруулна уу"); return shakeInput("b_phone"); }
+  if (!(headcount >= 1 && headcount <= 500)) { showToast("Хүний тоог 1–500 хооронд оруулна уу"); return shakeInput("b_count"); }
+  if (bk.saving) return;
+  if (!window.cryoData?.ready) return showToast("Захиалгын системтэй холбогдож чадсангүй");
+  bk.saving = true;
+  const button = document.getElementById("bookingPayButton");
+  if (button) button.disabled = true;
+  let res;
+  try {
+    res = await window.cryoData.webBooking({ action: "org", category: bk.category.key, starts_at: slotIso(bk.dateKey, bk.time), organization, name, phone, headcount, note });
+  } finally {
+    bk.saving = false;
+    if (button) button.disabled = false;
+  }
+  if (res?.error) {
+    showToast(res.error);
+    if (res.status === 409) { bk.time = ""; goStepNum(1); await refreshAvailability(); }
+    return;
+  }
+  bk.hold = { ...res.data, name, phone };
+  setText("bookingRef", res.data.ref);
+  setText("successTitle", "Байгууллагын захиалга хүлээн авлаа");
+  setText("successSub", "Бид тантай удахгүй холбогдож цагийг баталгаажуулна.");
+  const det = document.getElementById("confirmDetails");
+  if (det) {
+    const who = document.createElement("strong");
+    who.setAttribute("translate", "no");
+    who.textContent = `${organization} · ${name} · ${phone}`;
+    det.replaceChildren(who, document.createElement("br"),
+      `❄ ${bk.category?.label || ""} · ${whenText()}`, document.createElement("br"), `${headcount} хүн`);
+  }
+  setStepDots(3);
+  showPanel("step3");
+}
+
 function goStep2() {
   if (!bk.category) return showToast("Үйлчилгээний төрлөө сонгоно уу");
   if (!bk.dateKey) return showToast("Өдрөө сонгоно уу");
@@ -261,7 +319,8 @@ function goStep2() {
   setText("sum_date", whenText());
   setText("sum_deposit", moneyMn(bk.category.deposit));
   const pay = document.getElementById("bookingPayButton");
-  if (pay) pay.textContent = `QPay-аар ${moneyMn(bk.category.deposit)} төлөх →`;
+  if (pay) pay.textContent = bk.org ? "Захиалга илгээх →" : `QPay-аар ${moneyMn(bk.category.deposit)} төлөх →`;
+  setBookingWho(bk.org);
   setStepDots(2);
   showPanel("step2");
   setTimeout(() => document.getElementById("b_name")?.focus(), 60);
@@ -360,6 +419,8 @@ function stopPolling() {
 
 function showSuccess(row) {
   stopPolling();
+  setText("successTitle", "Таны цаг амжилттай баталгаажлаа");
+  setText("successSub", "Урьдчилгаа төлөгдлөө. Тохирсон цагтаа ирээрэй.");
   setText("bookingRef", row.ref);
   const det = document.getElementById("confirmDetails");
   if (det) {
@@ -380,7 +441,8 @@ function openModal() {
 
 async function openBookingModal() {
   stopPolling();
-  bk = { category: null, categories: bk.categories || [], service: null, dateKey: fmtKey(dateFromOffset(0)), time: "", blocks: [], hold: null };
+  bk = { category: null, categories: bk.categories || [], service: null, dateKey: fmtKey(dateFromOffset(0)), time: "", blocks: [], hold: null, org: false };
+  setBookingWho(false);
   dateOffset = 0;
   buildDateTabs();
   buildTimeGrid();

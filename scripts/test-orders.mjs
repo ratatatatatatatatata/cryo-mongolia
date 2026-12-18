@@ -29,6 +29,7 @@ const mock=(role,email)=>{
    rpc:async(name,a)=>{window.__rpc.push([name,a]);
      if(name==='order_create')return{data:{id:41,ref:'ORD-2',kind:a.p.kind,customer_name:a.p.customer_name,total:1404000,paid:100000,balance:1304000,status:'open',sale_date:'2026-12-18',people:a.p.people,lines:a.p.lines.map(l=>({service_name:'x',units:l.units})),payments:[]},error:null};
      if(name==='open_balances')return{data:[{kind:'contract',id:77,ref:'PKG-77',date:'2026-11-02',customer_name:'Оюука',phone:'99001122',label:'Багц: RE:SET',total:300000,paid:150000,balance:150000,payments:[]},{kind:'receivable',id:3,ref:'BK-3',date:'2026-10-01',customer_name:'Тэмүүлэн',label:'Cryo',total:50000,paid:0,balance:50000,payments:[]}],error:null};
+     if(name==='organization_summary')return{data:[{organization:'Голомт банк',contact:'Болор',phone:'99001122',bookings:2,waiting:1,people:12,next_date:'2026-12-21',orders:1,total:600000,paid:200000,balance:400000}],error:null};
      if(name==='package_checkout')return{data:{sale:{}},error:null};
      if(name==='order_pay')return{data:{...data.orders[0],lines:data.orders[0].order_lines,payments:[],paid:500000,balance:0,status:'paid'},error:null};
      return{data:name==='is_admin'?${role!=='staff'}:[],error:null};},
@@ -54,6 +55,8 @@ try{
   await page.locator('#ocOrders tr').first().waitFor();
   assert.match(await page.locator('#ocOrders').innerText(),/Сараа[\s\S]*₮500,000[\s\S]*₮200,000[\s\S]*₮300,000[\s\S]*Үлдэгдэл төлөх/);
   assert.match(await page.locator('#ocDueTotal').innerText(),/₮500,000 · 3 бүртгэл/,'older package and receivable balances are counted');
+  await page.locator('#ocOrgs tr',{hasText:'Голомт банк'}).waitFor();
+  assert.match(await page.locator('#ocOrgs').innerText(),/Голомт банк[\s\S]*Болор · 99001122[\s\S]*2 \(1 хүлээгдэж буй\) · 1 тооцоо[\s\S]*12[\s\S]*₮600,000[\s\S]*₮200,000[\s\S]*₮400,000/);
   assert.match(await page.locator('#ocOrders').innerText(),/Оюука[\s\S]*Багц: RE:SET[\s\S]*₮150,000/);
   assert.match(await page.locator('#ocOrders tr',{hasText:'Тэмүүлэн'}).innerText(),/Захиалгын «Төлбөр»/);
   // customer found by Latin letters

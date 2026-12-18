@@ -52,7 +52,7 @@ const mock=(role,email)=>{
     customers:[],
     bookings:[
       {id:1,ref:'STAFF-1',customer_name:'Бат',phone:'99112233',...svc,booked_date:today,booked_time:'10:00',starts_at:today+'T10:00:00+08:00',status:'confirmed',payment_status:'pending',booking_kind:'standard',source:'staff',created_by_name:'Номин',created_at:ago_(0.5)},
-      {id:2,ref:'CRYO-2',customer_name:'Сараа',phone:'88112233',...svc,booked_date:later,booked_time:'15:00',starts_at:later+'T15:00:00+08:00',status:'pending',payment_status:'pending',booking_kind:'standard',source:'web',user_id:'c1',created_at:ago_(0.2)},
+      {id:2,ref:'CRYO-2',customer_name:'Сараа',phone:'88112233',...svc,booked_date:later,booked_time:'15:00',starts_at:later+'T15:00:00+08:00',status:'pending',payment_status:'pending',booking_kind:'standard',source:'web',user_id:'c1',organization:'Голомт банк',headcount:12,created_at:ago_(0.2)},
       {id:3,ref:'STAFF-3',customer_name:'Дулмаа',phone:'99001122',...svc,booked_date:today,booked_time:'12:00',starts_at:today+'T12:00:00+08:00',status:'confirmed',payment_status:'pending',booking_kind:'standard',note:'Ажилтнаар бүртгэсэн: Чимгээ. ',created_at:ago_(3)},
       {id:4,ref:'OLD-4',customer_name:'Хуучин',phone:'99887766',...svc,booked_date:past,booked_time:'11:00',starts_at:past+'T11:00:00+08:00',status:'done',payment_status:'paid',booking_kind:'standard',created_at:ago_(300)}],
     sales:[],packages:[],gift_cards:[],gift_card_uses:[]};
@@ -93,6 +93,8 @@ try{
   await page.locator('#bkOrder').selectOption('created');list=await listed();
   assert.match(list[0],/Сараа/,'newest entry first');assert.match(list[2],/Дулмаа/);
   await page.locator('#bkSource').selectOption('web');list=await listed();assert.equal(list.length,1);assert.match(list[0],/Сараа/);
+  assert.match(cards[0],/Байгууллага · 12 хүн[\s\S]*Голомт банк · Сараа/,'organization booking marked on the card');
+  await page.locator('#bkSource').selectOption('org');list=await listed();assert.equal(list.length,1);assert.match(list[0],/Байгууллага · 12 хүн/);
   await page.locator('#bkSource').selectOption('all');await page.locator('#bkScope').selectOption('all');
   assert.equal((await listed()).length,4,'all time shows the past one');
   assert.equal(await page.locator('#bkBody tr.booking-group-row.booking-new').count(),2,'new rows highlighted in the list');

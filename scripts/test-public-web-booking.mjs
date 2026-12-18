@@ -37,6 +37,7 @@ try{
   await page.route('**/*',async route=>{const req=route.request(),url=new URL(req.url());
     if(url.hostname==='cdn.jsdelivr.net'&&url.pathname.includes('supabase'))return route.fulfill({contentType:types.js,body:supabaseMock});
     if(url.pathname==='/functions/v1/web-booking'){const body=JSON.parse(req.postData()||'{}');sent.push(body);
+      if(body.action==='org')return route.fulfill({contentType:'application/json',body:JSON.stringify({ref:'ORG-261220-XYZ789',organization:body.organization,headcount:body.headcount,label:'Тоног төхөөрөмжийн үйлчилгээ',booked_date:'x',booked_time:'09:00'})});
       if(body.action==='hold')return route.fulfill({contentType:'application/json',body:JSON.stringify({ref:'WEB-261220-ABC123',amount:100000,label:'Бариа засал',booked_date:'x',booked_time:'11:00',expires_at:new Date(Date.now()+900000).toISOString(),qr_image:'iVBORw0KGgo=',urls:[{name:'khan',description:'Хаан банк',link:'khanbank://q?qPay_QRcode=1',logo:'https://qpay.mn/k.png'},{name:'bad',description:'bad',link:'javascript:alert(1)'}]})});
       checks++;return route.fulfill({contentType:'application/json',body:JSON.stringify({ref:'WEB-261220-ABC123',status:checks>=2?'paid':'pending',booking_status:checks>=2?'confirmed':'pending',amount:100000})});}
     if(url.hostname!=='test.local')return route.abort();
@@ -65,6 +66,24 @@ try{
   assert.equal(await page.locator('.qpay-bank').count(),1,'unsafe bank link dropped');
   await page.locator('#step3.active').waitFor({timeout:15000});
   assert.match(await page.locator('#step3').innerText(),/Таны цаг амжилттай баталгаажлаа[\s\S]*WEB-261220-ABC123[\s\S]*Сараа · 88112233[\s\S]*Урьдчилгаа ₮100,000 төлсөн/);
+  // an organization books for its staff: no deposit, headcount, confirmation by phone
+  await page.locator('#step3 .btn-primary').click();
+  await page.evaluate(()=>openModal());
+  await page.locator('#whoOrg').click();
+  await page.locator('.web-cat',{hasText:'Тоног'}).click();
+  await page.locator('.date-tab').nth(3).click();
+  await page.locator('.time-slot:not([disabled])').first().click();
+  await page.locator('#step1 .btn-primary').click();
+  assert.equal(await page.locator('#b_org').isVisible(),true);assert.equal(await page.locator('#sum_deposit').isVisible(),false,'no deposit for organizations');
+  assert.match(await page.locator('#bookingPayButton').innerText(),/Захиалга илгээх/);
+  await page.locator('#bookingPayButton').click();
+  assert.equal(sent.some(b=>b.action==='org'),false,'organization name required');
+  await page.locator('#b_org').fill('Голомт банк');await page.locator('#b_name').fill('Болор');await page.locator('#b_phone').fill('99001122');await page.locator('#b_count').fill('12');
+  await page.locator('#bookingPayButton').click();
+  await page.locator('#step3.active').waitFor();
+  const org=sent.find(b=>b.action==='org');
+  assert.deepEqual([org.category,org.organization,org.name,org.phone,org.headcount],['devices','Голомт банк','Болор','99001122',12]);
+  assert.match(await page.locator('#step3').innerText(),/Байгууллагын захиалга хүлээн авлаа[\s\S]*ORG-261220-XYZ789[\s\S]*Голомт банк · Болор · 99001122[\s\S]*12 хүн/);
   assert.deepEqual(errors,[]);
 }finally{await browser.close();}
-console.log('PASS public web booking: no sign-in, three choices, day/time, name/phone, QPay QR and bank links, polled until paid, confirmed message. Mocked backend.');
+console.log('PASS public web booking: no sign-in, three choices, day/time, name/phone, QPay QR and bank links, polled until paid, confirmed message; organization booking with headcount and no deposit. Mocked backend.');

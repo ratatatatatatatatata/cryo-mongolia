@@ -6,6 +6,9 @@
    POST { action: "check", ref }
         → asks QPay whether the invoice is paid; if so the booking is confirmed
         → { ref, status: pending|paid|expired|failed, booking_status, booked_date, booked_time }
+   POST { action: "org", category, starts_at, organization, name, phone, headcount, note }
+        → an organization's booking for its staff; no deposit, staff confirm it
+        → { ref, organization, headcount, label, booked_date, booked_time }
    GET/POST ?callback=1&ref=…   (QPay's callback) → same check, answers "SUCCESS"
 
    Customers do not sign in. Every write runs through the database functions
@@ -83,6 +86,18 @@ Deno.serve(async (request) => {
       console.error("[web-booking] check", e);
       return reply(request, 502, { error: "Төлбөрийг шалгаж чадсангүй. Түр хүлээгээд дахин оролдоно уу." });
     }
+  }
+
+  if (body.action === "org") {
+    if (tooMany(request.headers.get("x-forwarded-for") || "?")) return reply(request, 429, { error: "Хэт олон оролдлого. Түр хүлээнэ үү." });
+    const { data, error } = await db.rpc("web_org_booking", { p: {
+      category: body.category, starts_at: body.starts_at, organization: body.organization, name: body.name,
+      phone: body.phone, headcount: body.headcount, note: body.note } });
+    if (error) {
+      const taken = error.code === "23P01";
+      return reply(request, taken ? 409 : 400, { error: taken ? "Энэ цаг дөнгөж захиалагдлаа. Өөр цаг сонгоно уу." : error.message });
+    }
+    return reply(request, 200, data);
   }
 
   if (body.action === "hold") {

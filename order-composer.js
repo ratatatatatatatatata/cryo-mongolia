@@ -201,8 +201,27 @@ export function setupOrderComposer({ sb, isAdmin, employee, getServices, getPack
     $("ocOrdersStatus").textContent = "";
     // Older balances: packages sold before this form and the service receivable ledger.
     const other = await sb.rpc("open_balances");
+    loadOrganizations();
     state.other = other.error ? [] : (other.data || []).map((x) => ({ ...x, status: "open", sale_date: x.date, total: Number(x.total || 0), paid: Number(x.paid || 0), balance: Number(x.balance || 0), lines: [], payments: x.payments || [] }));
     renderOrders();
+  }
+
+  // Usage and money per organization: bookings, people, orders and receivables.
+  async function loadOrganizations() {
+    const body = $("ocOrgs"); if (!body) return;
+    const { data, error } = await sb.rpc("organization_summary", {});
+    body.replaceChildren();
+    const rows = error ? [] : data || [];
+    $("ocOrgSub").textContent = error ? "Байгууллагын тооцоо уншигдсангүй (migration шалгана уу)." : rows.length ? `${rows.length} байгууллага` : "";
+    for (const o of rows) {
+      const tr = document.createElement("tr");
+      tr.append(mk("td", "t-strong", o.organization), mk("td", "", [o.contact, o.phone].filter(Boolean).join(" · ") || "—"),
+        mk("td", "t-mono", `${o.bookings}${o.waiting ? ` (${o.waiting} хүлээгдэж буй)` : ""}${o.orders ? ` · ${o.orders} тооцоо` : ""}`),
+        mk("td", "t-mono", String(o.people)), mk("td", "t-mono", o.next_date || "—"),
+        mk("td", "t-mono", fmt(o.total)), mk("td", "t-mono", fmt(o.paid)), mk("td", "t-mono" + (o.balance > 0 ? " oc-due" : ""), fmt(o.balance)));
+      body.append(tr);
+    }
+    if (!rows.length) { const tr = document.createElement("tr"), td = mk("td", "", "Байгууллагын захиалга алга."); td.colSpan = 8; tr.append(td); body.append(tr); }
   }
 
   function renderOrders() {
