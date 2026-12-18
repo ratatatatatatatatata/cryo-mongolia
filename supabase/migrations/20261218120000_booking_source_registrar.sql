@@ -49,6 +49,11 @@ create or replace function private.stamp_booking_source() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare v_staff public.staff%rowtype; v_profile public.profiles%rowtype;
 begin
+  -- a server function that writes on a customer's behalf says so for this transaction
+  if nullif(current_setting('cryo.booking_source', true), '') = 'web' then
+    new.source := 'web'; new.created_by_staff_id := null; new.created_by_name := null;
+    return new;
+  end if;
   if auth.uid() is not null and public.is_cryo_employee() then
     new.source := case when new.source = 'import' then 'import' else 'staff' end;
     new.created_by_staff_id := coalesce(new.created_by_staff_id, new.staff_id);
