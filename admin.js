@@ -8,7 +8,7 @@ import { askAi, aiAvailable, aiPayload } from "./assistant-ai.js";
 import { newWebBookings, announceWebBookings, clearWebBookingBadge } from "./booking-alerts.js";
 import { previousCustomers } from "./booking-packages.js";
 import { bookingGroups, bookingUsage } from "./booking-groups.js";
-import { bookingSource, registrarName, noteText, ubStamp, ago, freshGroups, isBrandNew, SOURCE_LABEL } from "./booking-fresh.js";
+import { bookingSource, registrarName, noteText, ubStamp, ago, freshGroups, isBrandNew, depositState, SOURCE_LABEL } from "./booking-fresh.js";
 /* ══════════════════════════════════════════════════════════════
    °CRYO Mongolia — admin dashboard
    Supabase auth + role-gated reporting. No build step.
@@ -1700,7 +1700,7 @@ function renderBookings() {
     tr.appendChild(cell(b.package || service?.name || b.service || "—"));
     const duration = b.duration_minutes ? ` · ${b.duration_minutes} мин` : "";
     tr.appendChild(cell(`${fmtDate(b.booked_date)} · ${b.booked_time || "—"}${duration}`, "t-mono"));
-    tr.appendChild(cell(money(b.amount), "t-mono"));
+    tr.appendChild(cell(money(b.amount) + (Number(b.deposit) > 0 ? ` · урьдчилгаа ${money(b.deposit)} ${b.bank || ''}` : ''), "t-mono"));
 
     const st = document.createElement("td");
     const sel = document.createElement("select");
@@ -1819,7 +1819,10 @@ function renderFreshBookings() {
     const badge = document.createElement('span'); badge.className = `src-badge src-${g.source}`; badge.textContent = SOURCE_LABEL[g.source] || g.source;
     top.append(badge);
     if (isBrandNew(g, now)) { const n = document.createElement('span'); n.className = 'new-badge'; n.textContent = 'ШИНЭ'; top.append(n); }
-    if (g.waiting) { const w = document.createElement('span'); w.className = 'vip-badge'; w.textContent = 'БАТАЛГААЖУУЛАХ'; top.append(w); }
+    const dep = depositState(first);
+    if (dep === 'paid') { const d = document.createElement('span'); d.className = 'src-badge src-staff'; d.textContent = `УРЬДЧИЛГАА ${money(first.deposit)} · ${first.bank || ''}`; top.append(d); }
+    else if (dep === 'awaiting') { const d = document.createElement('span'); d.className = 'src-badge'; d.textContent = 'QPAY ТӨЛБӨР ХҮЛЭЭГДЭЖ БАЙНА'; top.append(d); }
+    else if (g.waiting) { const w = document.createElement('span'); w.className = 'vip-badge'; w.textContent = 'БАТАЛГААЖУУЛАХ'; top.append(w); }
     const when = document.createElement('span'); when.className = 'fresh-when'; when.textContent = ago(g.createdAt, now); when.title = ubStamp(g.createdAt);
     top.append(when);
     const name = document.createElement('div'); name.className = 't-strong';
@@ -1834,7 +1837,7 @@ function renderFreshBookings() {
     const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'btn-sm ghost'; edit.textContent = 'Засах';
     edit.onclick = () => openBookingEdit(first);
     if (staffCanChange(first.booked_date)) actions.append(edit);
-    if (g.waiting) {
+    if (g.waiting && dep !== 'awaiting') {
       const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'btn-sm primary'; ok.textContent = 'Баталгаажуулах';
       ok.onclick = () => confirmWebBookings(g.rows.filter(b => b.status === 'pending'), ok);
       actions.append(ok);
@@ -3913,7 +3916,8 @@ async function openBookingPayment(booking, rows = null, method = 'cash') {
   paymentBooking=booking;
   paymentRows=group;
   $("bookingPaymentHost").appendChild($("ledForm"));
-  $("ledFormTitle").textContent=`Төлбөр бүртгэх · ${booking.customer_name} · ${group.length} цаг`;
+  const deposit=group.reduce((sum,b)=>sum+Number(b.deposit||0),0);
+  $("ledFormTitle").textContent=`Төлбөр бүртгэх · ${booking.customer_name} · ${group.length} цаг`+(deposit?` · ${group.find(b=>b.bank)?.bank||''} урьдчилгаа ${money(deposit)} төлсөн, үлдсэнийг л авна`:'');
   let packageButton=$('bookingPackageCheckout');
   if(!packageButton){packageButton=document.createElement('button');packageButton.id='bookingPackageCheckout';packageButton.className='btn-sm primary';packageButton.type='button';$('ledFormTitle').after(packageButton);}
   packageButton.hidden=false;packageButton.textContent='Багц сонгох / авсан багцаа ашиглах';

@@ -275,6 +275,33 @@ QR код авах →	Get QR code →
 Нэвтэрч ороод «Миний захиалга» хэсгээс цуцална. Өөр цаг руу шилжүүлэх бол 7570 7080 дугаараар холбогдоно уу.	Sign in and cancel it under “My bookings”. To move it to another time, call 7570 7080.
 Залгах	Call
 Цаг захиалах, залгах	Book or call
+Үйлчилгээний төрөл, өдөр, цагаа сонгоно уу. Яг ямар үйлчилгээ авахаа ирсний дараа тохирно.	Choose the type of service, a day and a time. The exact treatment is agreed when you arrive.
+Үйлчилгээний төрөл	Type of service
+Таны мэдээлэл	Your details
+8 оронтой дугаар	8-digit number
+Өдөр, цаг	Date and time
+Урьдчилгаа	Deposit
+Урьдчилгааг QPay-аар төлөхөд цаг шууд баталгаажна. Урьдчилгаа нь үйлчилгээний төлбөрөөс хасагдана.	Your time is confirmed as soon as the deposit is paid by QPay. The deposit is deducted from the service price.
+QPay-аар төлөх →	Pay with QPay →
+QPay-аар төлөх	Pay with QPay
+Банкны аппаараа QR кодыг уншуулах эсвэл доорх банкаа сонгоно уу.	Scan the QR code with your bank app or choose your bank below.
+QPay QR код	QPay QR code
+Цаг таны нэр дээр	The time is held for you for
+хугацаанд хадгалагдана.	minutes.
+Болих	Cancel
+Төлсөн, шалгах	I have paid, check
+Таны цаг амжилттай баталгаажлаа	Your booking is confirmed
+Урьдчилгаа төлөгдлөө. Тохирсон цагтаа ирээрэй.	The deposit is paid. See you at your booked time.
+Тоног төхөөрөмжийн үйлчилгээ	Equipment treatments
+Бариа засал	Massage
+Гоо сайхны үйлчилгээ	Beauty treatments
+Үйлчилгээний төрөл болон өдрөө сонгоно уу.	Choose the type of service and a day.
+Үйлчилгээний төрлөө сонгоно уу	Choose the type of service
+Өдрөө сонгоно уу	Choose a day
+Цагаа сонгоно уу	Choose a time
+Утасны дугаараа 8 оронтойгоор оруулна уу	Enter your 8-digit phone number
+Төлбөр хараахан орж ирээгүй байна. Төлсний дараа хэдэн секунд хүлээнэ үү.	The payment has not arrived yet. Please wait a few seconds after paying.
+Төлбөрийн хугацаа дууссан тул цаг чөлөөлөгдлөө. Дахин захиална уу.	The payment time ran out and the slot was released. Please book again.
 `;
   window.CryoPublicCopy = Object.fromEntries(copy.trim().split('\n').map(line => line.split('\t')));
 })();

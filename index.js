@@ -75,17 +75,24 @@ const SLOT_STEP_MINUTES = 30;
 const OPEN_MINUTES = 9 * 60;
 const CLOSE_MINUTES = 21 * 60;
 const WD = ["Ням", "Дав", "Мяг", "Лха", "Пүр", "Баа", "Бям"];
+// Used when the database cannot be reached for the list (labels only; booking still needs it).
+const WEB_CATEGORIES = [
+  { key: "devices", label: "Тоног төхөөрөмжийн үйлчилгээ", description: "Cryo, Red light, хүчилтөрөгч, Normatec г.м.", service_slug: "web-devices", deposit: 100000 },
+  { key: "massage", label: "Бариа засал", description: "Бариа, массажийн төрлийг газар дээр нь сонгоно.", service_slug: "massage", deposit: 100000 },
+  { key: "beauty", label: "Гоо сайхны үйлчилгээ", description: "Нүүр арчилгаа, вакс г.м.", service_slug: "facial", deposit: 100000 },
+];
 
-let bk = { dateKey: "", time: "", bank: "", bankName: "", service: null, services: [], blocks: [], selections: [], packageBooking: false };
+let bk = { category: null, categories: [], service: null, dateKey: "", time: "", blocks: [], hold: null };
 let dateOffset = 0;
 const DATE_SHOW = 7;
 let qrInterval = null;
+let pollTimer = null;
 let availabilityUnsubscribe = null;
 
 function dateFromOffset(n) {
   const d = new Date();
   d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() + n + 1);
+  d.setDate(d.getDate() + n);
   return d;
 }
 function fmtKey(d) {
@@ -97,41 +104,46 @@ function fmtKey(d) {
 function slotIso(dateKey, time) {
   return `${dateKey}T${time}:00+08:00`;
 }
-function minutesLabel(n) {
-  return `${n} минут · цагийн сонголт ${Math.max(30, CryoSchedule.blockedMinutes(n))} минутын зайтай`;
-}
-function activeService() {
-  return bk.services.find((s) => Number(s.id) === Number(bk.service?.id)) || bk.service;
-}
+const moneyMn = (n) => "₮" + Number(n || 0).toLocaleString("en-US");
 
 async function loadBookingSetup() {
-  if (!window.cryoData?.ready) return;
-  const res = await window.cryoData.getBookableServices();
-  if (res?.error) {
-    showToast("Үйлчилгээний мэдээлэл татаж чадсангүй");
+  bk.categories = WEB_CATEGORIES.map((c) => ({ ...c }));
+  if (window.cryoData?.ready) {
+    const [cats, services] = await Promise.all([window.cryoData.getWebCategories(), window.cryoData.getBookableServices()]);
+    if (!cats?.error && cats?.data?.length) bk.categories = cats.data;
+    const bySlug = new Map((services?.data || []).map((s) => [s.slug, s]));
+    bk.categories = bk.categories.map((c) => ({ ...c, service: bySlug.get(c.service_slug) || null })).filter((c) => c.service);
+  }
+  renderCategories();
+}
+
+function renderCategories() {
+  const host = document.getElementById("webCategories");
+  if (!host) return;
+  host.replaceChildren();
+  if (!bk.categories.length) {
+    host.innerHTML = '<div class="empty" style="padding:14px">Захиалгын системтэй холбогдож чадсангүй. Утсаар холбогдоно уу.</div>';
     return;
   }
-  bk.services = (res.data || []).filter((s) => !s.parent_id);
-  const select = document.getElementById("b_service");
-  if (!select) return;
-  select.innerHTML = '<option value="">Төхөөрөмж сонгоно уу</option>';
-  bk.services.forEach((s) => {
-    const option = document.createElement("option");
-    option.value = String(s.id);
-    option.textContent = `${s.name} · ${s.duration_minutes} мин`;
-    select.appendChild(option);
-  });
-  if (bk.services.length === 1) {
-    select.value = String(bk.services[0].id);
-    await pickService(select.value);
+  for (const c of bk.categories) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "web-cat" + (bk.category?.key === c.key ? " selected" : "");
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", String(bk.category?.key === c.key));
+    const t = document.createElement("b"); t.textContent = c.label;
+    const d = document.createElement("span"); d.textContent = c.description || "";
+    b.append(t, d);
+    b.onclick = () => pickCategory(c.key);
+    host.appendChild(b);
   }
 }
 
-async function pickService(id) {
-  bk.service = bk.services.find((s) => Number(s.id) === Number(id)) || null;
+async function pickCategory(key) {
+  bk.category = bk.categories.find((c) => c.key === key) || null;
+  bk.service = bk.category?.service || null;
   bk.time = "";
-  const hint = document.getElementById("bookingDurationHint");
-  if (hint) hint.textContent = bk.service ? minutesLabel(bk.service.duration_minutes) : "Эхлээд төхөөрөмжөө сонгоно уу";
+  renderCategories();
   await refreshAvailability();
 }
 
@@ -178,44 +190,35 @@ async function pickDate(key, el) {
 }
 
 function isUnavailable(start, finishWithBuffer) {
-  const serviceId = Number(activeService()?.id || 0);
-  const remoteBusy = bk.blocks.some((block) => {
+  if (start < Date.now() + 15 * 60000) return true;
+  return bk.blocks.some((block) => {
     const occupiedStart = new Date(block.starts_at).getTime();
     const occupiedEnd = new Date(block.blocked_until || block.ends_at).getTime();
     return start < occupiedEnd && finishWithBuffer > occupiedStart;
   });
-  const localBusy = bk.selections.some((item) => {
-    if (Number(item.service.id) !== serviceId) return false;
-    const occupiedStart = new Date(slotIso(item.dateKey, item.time)).getTime();
-    const occupiedEnd = occupiedStart + CryoSchedule.blockedMinutes(item.service.duration_minutes) * 60000;
-    return start < occupiedEnd && finishWithBuffer > occupiedStart;
-  });
-  return remoteBusy || localBusy;
 }
 
 function buildTimeGrid() {
   const grid = document.getElementById("timeGrid");
   if (!grid) return;
   grid.innerHTML = "";
-  const service = activeService();
+  const service = bk.service;
   if (!service || !bk.dateKey) {
-    grid.innerHTML = '<div class="empty" style="grid-column:1/-1;padding:18px">Төхөөрөмж болон огноогоо сонгоно уу.</div>';
+    grid.innerHTML = '<div class="empty" style="grid-column:1/-1;padding:18px">Үйлчилгээний төрөл болон өдрөө сонгоно уу.</div>';
     return;
   }
-  const duration = Number(service.duration_minutes) || 30;
-  for (let minute = OPEN_MINUTES; minute + duration <= CLOSE_MINUTES; minute += Math.max(SLOT_STEP_MINUTES, CryoSchedule.blockedMinutes(duration))) {
-    const hh = String(Math.floor(minute / 60)).padStart(2, "0");
-    const mm = String(minute % 60).padStart(2, "0");
-    const time = `${hh}:${mm}`;
+  const duration = Number(service.duration_minutes) || 60;
+  const step = Math.max(SLOT_STEP_MINUTES, CryoSchedule.blockedMinutes(duration));
+  for (let minute = OPEN_MINUTES; minute + duration <= CLOSE_MINUTES; minute += step) {
+    const time = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
     const start = new Date(slotIso(bk.dateKey, time)).getTime();
-    const finishWithBuffer = start + CryoSchedule.blockedMinutes(duration) * 60000;
-    const busy = isUnavailable(start, finishWithBuffer);
+    const busy = isUnavailable(start, start + CryoSchedule.blockedMinutes(duration) * 60000);
     const slot = document.createElement("button");
     slot.type = "button";
     slot.className = "time-slot" + (busy ? " booked" : "") + (time === bk.time ? " selected" : "");
     slot.textContent = time;
     slot.disabled = busy;
-    slot.title = busy ? "Энэ төхөөрөмж тухайн хугацаанд захиалгатай" : minutesLabel(duration);
+    slot.title = busy ? "Энэ цаг захиалгатай" : `${duration} минут`;
     if (!busy) slot.onclick = () => pickTime(time, slot);
     grid.appendChild(slot);
   }
@@ -225,50 +228,6 @@ function pickTime(time, el) {
   bk.time = time;
   document.querySelectorAll(".time-slot").forEach((s) => s.classList.remove("selected"));
   el.classList.add("selected");
-  addBookingSelection();
-}
-
-function togglePackageBooking(checked) {
-  bk.packageBooking = !!checked;
-  const badge = document.getElementById("bookingDepositBadge");
-  if (badge) badge.style.display = checked ? "none" : "flex";
-  renderBookingSelections();
-}
-
-function addBookingSelection() {
-  const service = activeService();
-  if (!service) return showToast("Төхөөрөмж сонгоно уу");
-  if (!bk.dateKey) return showToast("Огноо сонгоно уу");
-  if (!bk.time) return showToast("Цаг сонгоно уу");
-  const duplicate = bk.selections.some((item) => Number(item.service.id) === Number(service.id) && item.dateKey === bk.dateKey && item.time === bk.time);
-  if (duplicate) return showToast("Энэ үйлчилгээ, цаг аль хэдийн нэмэгдсэн байна");
-  bk.selections.push({ service: { ...service }, dateKey: bk.dateKey, time: bk.time });
-  bk.time = "";
-  renderBookingSelections();
-  buildTimeGrid();
-}
-
-function removeBookingSelection(index) {
-  bk.selections.splice(index, 1);
-  renderBookingSelections();
-  buildTimeGrid();
-}
-
-function bookingTotal() { return bk.selections.reduce((sum,item)=>sum+Number(item.service.price||0),0); }
-
-function renderBookingSelections() {
-  setText("bookingTotalPrice", "₮"+bookingTotal().toLocaleString("en-US"));
-  const host = document.getElementById("bookingSelections");
-  if (!host) return;
-  if (!bk.selections.length) {
-    host.innerHTML = '<div style="font-size:12px;color:var(--text-muted);text-align:center;padding:10px">Одоогоор үйлчилгээ нэмээгүй.</div>';
-    return;
-  }
-  host.innerHTML = bk.selections.map((item, index) => {
-    const d = new Date(item.dateKey + "T12:00:00");
-    const when = `${d.getMonth() + 1}/${d.getDate()} · ${item.time}`;
-    return `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 12px;border:1px solid rgba(110,196,255,.2);border-radius:10px;background:rgba(255,255,255,.025)"><div><b style="display:block;font-size:12.5px;color:var(--text-primary)">${item.service.name}</b><span style="font-size:11.5px;color:var(--text-muted)">${when}</span></div><button type="button" class="btn-ghost" style="margin:0" onclick="removeBookingSelection(${index})">Хасах</button></div>`;
-  }).join("");
 }
 
 function setStepDots(active) {
@@ -289,140 +248,146 @@ function goStepNum(n) {
   showPanel("step" + n);
 }
 
+function whenText() {
+  const d = new Date(bk.dateKey + "T12:00:00");
+  return `${d.getMonth() + 1}-р сарын ${d.getDate()} (${WD[d.getDay()]}) · ${bk.time}`;
+}
+
 function goStep2() {
-  const name = document.getElementById("b_name")?.value.trim();
-  const phone = document.getElementById("b_phone")?.value.trim();
-  if (!name) return shakeInput("b_name");
-  if (!/^\+?\d[\d\s-]{6,18}$/.test(phone)) return shakeInput("b_phone");
-  if (bk.service && bk.dateKey && bk.time) addBookingSelection();
-  if (!bk.selections.length) return showToast("Дор хаяж нэг үйлчилгээ, цаг нэмнэ үү");
-  setText("sum_service", `${bk.selections.length} үйлчилгээ`);
-  setText("sum_date", bk.selections.map((item) => `${item.dateKey.slice(5)} ${item.time}`).join(" · "));
-  setText("sum_time", `${bk.selections.reduce((sum, item) => sum + (Number(item.service.duration_minutes) || 30), 0)} минут`);
-  setText("sum_deposit", bk.packageBooking ? "Багцын эрхээр" : "₮"+bookingTotal().toLocaleString("en-US")+" (нийт нэг удаа)");
-  const payButton = document.getElementById("bookingPayButton");
-  if (payButton) payButton.textContent = bk.packageBooking ? "Захиалга баталгаажуулах →" : "Нэгдсэн захиалга илгээх →";
+  if (!bk.category) return showToast("Үйлчилгээний төрлөө сонгоно уу");
+  if (!bk.dateKey) return showToast("Өдрөө сонгоно уу");
+  if (!bk.time) return showToast("Цагаа сонгоно уу");
+  setText("sum_service", bk.category.label);
+  setText("sum_date", whenText());
+  setText("sum_deposit", moneyMn(bk.category.deposit));
+  const pay = document.getElementById("bookingPayButton");
+  if (pay) pay.textContent = `QPay-аар ${moneyMn(bk.category.deposit)} төлөх →`;
   setStepDots(2);
   showPanel("step2");
+  setTimeout(() => document.getElementById("b_name")?.focus(), 60);
 }
 
-function selectBank(el, id, name) {
-  document.querySelectorAll(".bank-btn").forEach((b) => b.classList.remove("selected"));
-  el.classList.add("selected");
-  bk.bank = id;
-  bk.bankName = name;
+/* 8-digit Mongolian number, with or without +976 and spaces */
+function cleanPhone(value) {
+  const d = String(value || "").replace(/\D/g, "").replace(/^976(?=\d{8}$)/, "");
+  return /^\d{8}$/.test(d) ? d : "";
 }
 
-function showQR() {
-  // Payment is verified by staff; never simulate a gateway confirmation.
-  return doConfirm();
-}
-
-function startTimer() {
-  if (qrInterval) clearInterval(qrInterval);
-  let secs = 599;
-  const el = document.getElementById("qrTimer");
-  if (el) el.textContent = "09:59";
-  qrInterval = setInterval(() => {
-    if (--secs <= 0) {
-      clearInterval(qrInterval);
-      if (el) el.textContent = "00:00";
-      return;
-    }
-    if (el) el.textContent = `${String(Math.floor(secs / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}`;
-  }, 1000);
-}
-
-async function doConfirm() {
-  if(bk.saving || bk.saved) return;
-  if (qrInterval) clearInterval(qrInterval);
-  if (!bk.selections.length) return goStepNum(1);
-  const ref = bk.ref || (bk.ref="CRYO-" + crypto.randomUUID());
-  const name = document.getElementById("b_name")?.value || "";
-  const phone = document.getElementById("b_phone")?.value || "";
-  const userId = window.cryoAuth?.user?.id || null;
-  if (!userId) return showToast("Захиалахын тулд нэвтэрнэ үү.");
-  if (!window.cryoData?.ready) {
-    showToast("Захиалгын системтэй холбогдож чадсангүй");
-    return goStepNum(1);
+async function startPayment() {
+  const name = document.getElementById("b_name")?.value.trim();
+  const phone = cleanPhone(document.getElementById("b_phone")?.value);
+  if (!name) return shakeInput("b_name");
+  if (!phone) { showToast("Утасны дугаараа 8 оронтойгоор оруулна уу"); return shakeInput("b_phone"); }
+  if (bk.saving) return;
+  if (!window.cryoData?.ready) return showToast("Захиалгын системтэй холбогдож чадсангүй");
+  bk.saving = true;
+  const button = document.getElementById("bookingPayButton");
+  if (button) button.disabled = true;
+  let res;
+  try {
+    res = await window.cryoData.webBooking({ action: "hold", category: bk.category.key, starts_at: slotIso(bk.dateKey, bk.time), name, phone });
+  } finally {
+    bk.saving = false;
+    if (button) button.disabled = false;
   }
-  const rows = bk.selections.map((item, index) => ({
-    ref: index ? `${ref}-${index + 1}` : ref,
-    booking_group: ref,
-    booking_kind: bk.packageBooking ? "package" : "standard",
-    customer_name: name || "—",
-    phone,
-    service_id: item.service.id,
-    starts_at: slotIso(item.dateKey, item.time),
-    amount: bk.packageBooking ? 0 : Number(item.service.price||0),
-    deposit: 0,
-    bank: bk.packageBooking ? null : (bk.bankName || null),
-    package: bk.packageBooking ? "Багцын эрхээр — админ шалгана" : null,
-    note: `Нэгдсэн захиалга ${index + 1}/${bk.selections.length}`,
-    status: "pending",
-    user_id: userId,
-  }));
-  bk.saving=true;
-  let result;
-  try { result=await window.cryoData.saveBookings(rows); }
-  catch(error) { result={error}; }
-  finally { bk.saving=false; }
-  if (result?.error || result?.data?.length!==rows.length || !rows.every(w=>result.data.some(x=>x.ref===w.ref&&x.booking_group===ref))) {
-    const failure=result?.error||{code:"BOOKING_UNKNOWN",message:""};
-    const conflict = failure.code === "23P01";
-    if(conflict)bk.ref=null; // Definite atomic overlap rollback: a new time gets a new request.
-    showToast(conflict ? "Энэ цаг дөнгөж захиалагдлаа. Өөр цаг сонгоно уу." :
-      "Хадгалалт баталгаажаагүй. Дахин цаг сонгохоос өмнө «Миний захиалга»-аа шалгана уу.");
-    goStepNum(1);
-    await refreshAvailability();
+  if (res?.error) {
+    showToast(res.error);
+    if (res.status === 409) { bk.time = ""; goStepNum(1); await refreshAvailability(); }
     return;
   }
-  bk.saved=true;
-  setText("bookingRef", ref);
+  bk.hold = { ...res.data, name, phone };
+  showQR(res.data);
+}
+
+function showQR(data) {
+  const img = document.getElementById("qrImage");
+  if (img) img.src = data.qr_image ? `data:image/png;base64,${data.qr_image}` : "";
+  setText("qrAmount", moneyMn(data.amount));
+  setText("qrStatus", "");
+  const banks = document.getElementById("qpayBanks");
+  if (banks) {
+    banks.replaceChildren();
+    for (const u of (data.urls || []).slice(0, 24)) {
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(String(u.link || "")) || /^javascript:/i.test(u.link)) continue;
+      const a = document.createElement("a");
+      a.className = "qpay-bank"; a.href = u.link; a.rel = "noopener";
+      if (u.logo && /^https:\/\//.test(u.logo)) { const i = document.createElement("img"); i.src = u.logo; i.alt = ""; i.width = 28; i.height = 28; a.append(i); }
+      a.append(document.createTextNode(u.description || u.name || "Банк"));
+      banks.appendChild(a);
+    }
+  }
+  showPanel("step2b");
+  startTimer(data.expires_at);
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(() => checkPayment(false), 4000);
+}
+
+function startTimer(expiresAt) {
+  if (qrInterval) clearInterval(qrInterval);
+  const end = Date.parse(expiresAt || "") || Date.now() + 15 * 60000;
+  const el = document.getElementById("qrTimer");
+  const tick = () => {
+    const secs = Math.max(0, Math.round((end - Date.now()) / 1000));
+    if (el) el.textContent = `${String(Math.floor(secs / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}`;
+    if (!secs) clearInterval(qrInterval);
+  };
+  tick();
+  qrInterval = setInterval(tick, 1000);
+}
+
+async function checkPayment(byHand) {
+  if (!bk.hold || bk.checking) return;
+  bk.checking = true;
+  let res;
+  try { res = await window.cryoData.webBooking({ action: "check", ref: bk.hold.ref }); }
+  finally { bk.checking = false; }
+  if (res?.error) { if (byHand) setText("qrStatus", res.error); return; }
+  const row = res.data;
+  if (row.status === "paid") return showSuccess(row);
+  if (row.status === "expired" || row.status === "failed") {
+    stopPolling();
+    setText("qrStatus", "Төлбөрийн хугацаа дууссан тул цаг чөлөөлөгдлөө. Дахин захиална уу.");
+    return;
+  }
+  if (byHand) setText("qrStatus", "Төлбөр хараахан орж ирээгүй байна. Төлсний дараа хэдэн секунд хүлээнэ үү.");
+}
+
+function stopPolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  if (qrInterval) clearInterval(qrInterval);
+  pollTimer = null;
+}
+
+function showSuccess(row) {
+  stopPolling();
+  setText("bookingRef", row.ref);
   const det = document.getElementById("confirmDetails");
   if (det) {
-    const customer = document.createElement("strong");
-    customer.id = "confirmCustomer";
-    customer.setAttribute("translate", "no");
-    customer.textContent = `${name} · ${phone}`;
-    det.replaceChildren(customer, document.createElement("br"));
-    bk.selections.forEach((item) => {
-      const service = document.createElement("span");
-      service.textContent = item.service.name;
-      det.append("❄ ", service, ` · ${item.dateKey} · ⏰ ${item.time}`, document.createElement("br"));
-    });
-    const status = document.createElement("span");
-    if (bk.packageBooking) {
-      status.textContent = "Багцын эрхээр — админ үлдэгдлийг шалгана";
-    } else {
-      status.textContent = "Нэгтгэсэн төлбөр хүлээгдэж байна. Төвтэй холбогдож нийт дүнгээр төлнө үү.";
-      det.append("₮"+bookingTotal().toLocaleString("en-US")+" — ");
-    }
-    det.append(status);
+    const who = document.createElement("strong");
+    who.setAttribute("translate", "no");
+    who.textContent = `${bk.hold.name} · ${bk.hold.phone}`;
+    det.replaceChildren(who, document.createElement("br"),
+      `❄ ${bk.category?.label || ""} · ${whenText()}`, document.createElement("br"),
+      `Урьдчилгаа ${moneyMn(row.amount || bk.hold.amount)} төлсөн`);
   }
   setStepDots(3);
   showPanel("step3");
 }
 
 function openModal() {
-  if (window.cryoAuth) return window.cryoAuth.require(openBookingModal);
   openBookingModal();
 }
 
 async function openBookingModal() {
-  bk = { dateKey: "", time: "", bank: "", bankName: "", service: null, services: [], blocks: [], selections: [], packageBooking: false };
+  stopPolling();
+  bk = { category: null, categories: bk.categories || [], service: null, dateKey: fmtKey(dateFromOffset(0)), time: "", blocks: [], hold: null };
   dateOffset = 0;
   buildDateTabs();
   buildTimeGrid();
-  document.querySelectorAll(".bank-btn").forEach((b) => b.classList.remove("selected"));
-  const packageToggle = document.getElementById("b_package");
-  if (packageToggle) packageToggle.checked = false;
-  togglePackageBooking(false);
-  renderBookingSelections();
   const prof = window.cryoAuth?.profile;
   const nameEl = document.getElementById("b_name");
-  const phoneEl = document.getElementById("b_phone");
   if (nameEl) nameEl.value = prof?.full_name || "";
+  const phoneEl = document.getElementById("b_phone");
   if (phoneEl) phoneEl.value = "";
   setStepDots(1);
   showPanel("step1");
@@ -431,15 +396,15 @@ async function openBookingModal() {
   overlay.setAttribute("aria-hidden", "false");
   document.body.style.overflow = "hidden";
   await loadBookingSetup();
+  if (bk.categories.length === 1) await pickCategory(bk.categories[0].key);
   if (availabilityUnsubscribe) availabilityUnsubscribe();
   if (window.cryoData?.subscribeAvailability) {
     availabilityUnsubscribe = window.cryoData.subscribeAvailability(() => refreshAvailability());
   }
-  setTimeout(() => document.getElementById("b_name")?.focus(), 80);
 }
 
 function closeModal() {
-  if (qrInterval) clearInterval(qrInterval);
+  stopPolling();
   if (availabilityUnsubscribe) availabilityUnsubscribe();
   availabilityUnsubscribe = null;
   const overlay = document.getElementById("modalOverlay");

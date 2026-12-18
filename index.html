@@ -492,26 +492,8 @@
 
     <div class="step-panel active" id="step1">
       <h3 style="font-family:var(--ff-display);font-size:25px;font-weight:600;margin-bottom:6px;">Цаг захиалах</h3>
-      <p style="font-size:13px;color:var(--text-muted);margin-bottom:18px;">Нэг эсвэл олон үйлчилгээний огноо, цагаа сонгоно уу</p>
-      <div class="form-split">
-        <div class="form-group"><label>Нэр</label><input type="text" id="b_name" placeholder="Таны нэр"/></div>
-        <div class="form-group"><label>Утас</label><input type="tel" id="b_phone" placeholder="+976 ···· ····"/></div>
-      </div>
-      <label style="display:flex;align-items:flex-start;gap:10px;padding:12px 14px;margin-bottom:14px;border:1px solid rgba(110,196,255,.22);border-radius:12px;background:rgba(63,160,220,.07);cursor:pointer">
-        <input type="checkbox" id="b_package" onchange="togglePackageBooking(this.checked)" style="margin-top:3px;accent-color:#58c6ff"/>
-        <span><b style="display:block;color:var(--text-primary);font-size:13px">Багцын эрхээр цаг авах</b><span style="font-size:11.5px;color:var(--text-muted)">Урьдчилгаа төлөхгүй. Админ таны нэр, утсаар багцын үлдэгдлийг шалгаж баталгаажуулна.</span></span>
-      </label>
-      <div class="form-group">
-        <label for="b_service">Төхөөрөмж / үйлчилгээ</label>
-        <select id="b_service" onchange="pickService(this.value)">
-          <option value="">Төхөөрөмж сонгоно уу</option>
-        </select>
-        <div id="bookingDurationHint" style="font-size:11.5px;color:var(--text-muted);margin-top:7px;">Эхлээд төхөөрөмжөө сонгоно уу</div>
-      </div>
-      <div class="deposit-badge" id="bookingDepositBadge">
-        <div class="dep-amount" id="bookingTotalPrice">₮0</div>
-        <div class="dep-info"><div class="dep-title">Нийт төлбөр</div><div class="dep-sub">Олон үйлчилгээ, олон цагаа сонгоод<br>нэг удаа нийлбэр дүнгээр төлнө.</div></div>
-      </div>
+      <p style="font-size:13px;color:var(--text-muted);margin-bottom:18px;">Үйлчилгээний төрөл, өдөр, цагаа сонгоно уу. Яг ямар үйлчилгээ авахаа ирсний дараа тохирно.</p>
+      <div class="web-cats" id="webCategories" role="radiogroup" aria-label="Үйлчилгээний төрөл"></div>
       <label style="font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--text-muted);">Огноо сонгох</label>
       <div class="date-nav">
         <button class="date-nav-btn" id="datePrevBtn" onclick="shiftDates(-1)" disabled>‹</button>
@@ -520,32 +502,46 @@
       </div>
       <label style="font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--text-muted);display:block;margin-top:4px;">Цаг сонгох</label>
       <div class="time-grid" id="timeGrid" style="margin-top:8px;"></div>
-      <button type="button" class="btn btn-outline" id="addBookingService" hidden style="width:100%;margin-top:14px;" onclick="addBookingSelection()">+ Сонгосон үйлчилгээг нэмэх</button>
-      <div id="bookingSelections" style="display:grid;gap:8px;margin-top:14px;"></div>
       <button class="btn btn-primary" style="width:100%;margin-top:22px;" onclick="goStep2()">Үргэлжлүүлэх →</button>
     </div>
 
     <div class="step-panel" id="step2">
-      <h3 style="font-family:var(--ff-display);font-size:25px;font-weight:600;margin-bottom:6px;">Төлбөр</h3>
-      <p style="font-size:13px;color:var(--text-muted);margin-bottom:16px;">Сонгосон бүх үйлчилгээний нийт дүн. Төлбөрийг төвийн ажилтан шалгаж баталгаажуулна.</p>
+      <h3 style="font-family:var(--ff-display);font-size:25px;font-weight:600;margin-bottom:6px;">Таны мэдээлэл</h3>
+      <div class="form-split">
+        <div class="form-group"><label for="b_name">Нэр</label><input type="text" id="b_name" placeholder="Таны нэр" autocomplete="name"/></div>
+        <div class="form-group"><label for="b_phone">Утас</label><input type="tel" id="b_phone" placeholder="8 оронтой дугаар" autocomplete="tel"/></div>
+      </div>
       <div class="order-summary">
         <div class="order-row"><span>Үйлчилгээ</span><span id="sum_service">–</span></div>
-        <div class="order-row"><span>Хуваарь</span><span id="sum_date">–</span></div>
-        <div class="order-row"><span>Нийт цаг</span><span id="sum_time">–</span></div>
-        <div class="order-row"><span>Нийт төлбөр</span><span id="sum_deposit">₮0</span></div>
+        <div class="order-row"><span>Өдөр, цаг</span><span id="sum_date">–</span></div>
+        <div class="order-row"><span>Урьдчилгаа</span><span id="sum_deposit">₮100,000</span></div>
       </div>
-      <div style="display:flex;gap:10px;margin-top:22px;">
+      <p style="font-size:12px;color:var(--text-muted);margin-top:10px;">Урьдчилгааг QPay-аар төлөхөд цаг шууд баталгаажна. Урьдчилгаа нь үйлчилгээний төлбөрөөс хасагдана.</p>
+      <div style="display:flex;gap:10px;margin-top:18px;">
         <button class="btn btn-outline" style="flex:1;" onclick="goStepNum(1)">← Буцах</button>
-        <button class="btn btn-primary" id="bookingPayButton" style="flex:2;" onclick="showQR()">Нэгдсэн захиалга илгээх →</button>
+        <button class="btn btn-primary" id="bookingPayButton" style="flex:2;" onclick="startPayment()">QPay-аар төлөх →</button>
+      </div>
+    </div>
+
+    <div class="step-panel" id="step2b">
+      <h3 style="font-family:var(--ff-display);font-size:25px;font-weight:600;margin-bottom:6px;">QPay-аар төлөх</h3>
+      <p style="font-size:13px;color:var(--text-muted);margin-bottom:12px;">Банкны аппаараа QR кодыг уншуулах эсвэл доорх банкаа сонгоно уу. <b id="qrAmount">₮100,000</b></p>
+      <div class="qpay-box"><img id="qrImage" alt="QPay QR код" width="220" height="220"/></div>
+      <div class="qpay-banks" id="qpayBanks"></div>
+      <p style="font-size:12px;color:var(--text-muted);text-align:center;margin-top:10px;">Цаг таны нэр дээр <b id="qrTimer">15:00</b> хугацаанд хадгалагдана.</p>
+      <p id="qrStatus" role="status" aria-live="polite" style="font-size:13px;text-align:center;margin-top:6px;"></p>
+      <div style="display:flex;gap:10px;margin-top:14px;">
+        <button class="btn btn-outline" style="flex:1;" onclick="closeModal()">Болих</button>
+        <button class="btn btn-primary" style="flex:2;" onclick="checkPayment(true)">Төлсөн, шалгах</button>
       </div>
     </div>
 
     <div class="step-panel" id="step3">
       <div class="success-screen">
         <span class="s-icon">❄️</span>
-        <div class="s-title">Хүсэлт бүртгэгдлээ</div>
-        <p class="s-sub">Одоогоор цаг, төлбөр баталгаажаагүй.<br>Төлөвийг «Миний захиалга» хэсгээс шалгаарай.</p>
-        <div class="booking-ref"><div class="ref-label">Захиалгын дугаар</div><div class="ref-num" id="bookingRef">CRYO-0000</div></div>
+        <div class="s-title">Таны цаг амжилттай баталгаажлаа</div>
+        <p class="s-sub">Урьдчилгаа төлөгдлөө. Тохирсон цагтаа ирээрэй.</p>
+        <div class="booking-ref"><div class="ref-label">Захиалгын дугаар</div><div class="ref-num" id="bookingRef">WEB-0000</div></div>
         <div class="s-details" id="confirmDetails"></div>
         <button class="btn btn-primary" style="margin-top:22px;" onclick="closeModal()">Хаах</button>
       </div>

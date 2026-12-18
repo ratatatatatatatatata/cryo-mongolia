@@ -84,5 +84,12 @@ export function freshGroups(rows, { now = Date.now(), hours = 24, today = "" } =
     .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
 }
 
+/* website deposit: "paid" once QPay has paid it, "awaiting" while the QR is open, else "" */
+export function depositState(b) {
+  if (Number(b?.deposit) > 0) return "paid";
+  if (/QPay урьдчилгаа хүлээгдэж байна/.test(b?.note || "") && b?.status === "pending") return "awaiting";
+  return "";
+}
+
 /* within the last two hours: painted as «ШИНЭ» */
 export const isBrandNew = (g, now = Date.now()) => now - Date.parse(g.createdAt || "") < 2 * 3600000;

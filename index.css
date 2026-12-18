@@ -1465,3 +1465,15 @@ body{
 .reveal,.stagger>*{transform:translate3d(0,12px,0);transition-duration:.22s;transition-delay:0s}
 .reveal.visible,.stagger.visible>*{transform:none}
 .scroll-rail{width:100%;transform:scaleX(0);transform-origin:left center}
+
+/* ── Website booking: three kinds of visit, QPay deposit ── */
+.web-cats{display:grid;gap:8px;margin-bottom:18px}
+.web-cat{display:grid;gap:3px;text-align:left;padding:13px 15px;border-radius:12px;border:1px solid rgba(110,196,255,.22);background:rgba(255,255,255,.025);color:var(--text-primary);cursor:pointer;font:inherit}
+.web-cat b{font-size:14px}
+.web-cat span{font-size:11.5px;color:var(--text-muted)}
+.web-cat.selected{border-color:#58c6ff;background:rgba(63,160,220,.14);box-shadow:0 0 0 2px rgba(88,198,255,.25)}
+.qpay-box{display:flex;justify-content:center;padding:12px;background:#fff;border-radius:14px;width:max-content;margin:0 auto}
+.qpay-box img{display:block;width:220px;height:220px}
+.qpay-banks{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px;margin-top:14px;max-height:200px;overflow:auto}
+.qpay-bank{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;border:1px solid rgba(110,196,255,.2);font-size:12px;color:var(--text-primary);text-decoration:none}
+.qpay-bank img{border-radius:6px}

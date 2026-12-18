@@ -4,7 +4,7 @@
 import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import {bookingSource,registrarName,noteText,freshGroups,isBrandNew,ubStamp,ago} from '../booking-fresh.js';
+import {bookingSource,registrarName,noteText,freshGroups,isBrandNew,ubStamp,ago,depositState} from '../booking-fresh.js';
 import {newWebBookings} from '../booking-alerts.js';
 
 const now=Date.parse('2026-12-18T06:00:00Z'), iso=h=>new Date(now-h*3600000).toISOString();
@@ -34,6 +34,7 @@ assert.deepEqual(fresh.map(g=>g.key),['C','g1','D'],'newest first; old staff, ca
 assert.deepEqual(fresh[1].rows.map(r=>r.id),[2,1],'slots in time order');
 assert.equal(isBrandNew(fresh[0],now),true);assert.equal(isBrandNew(fresh[1],now),false);
 assert.equal(fresh[2].waiting,true);
+assert.equal(depositState({deposit:100000,bank:'QPay'}),'paid');assert.equal(depositState({status:'pending',note:'Вэб: Бариа засал · QPay урьдчилгаа хүлээгдэж байна'}),'awaiting');assert.equal(depositState({status:'pending'}),'');
 // alerts follow the stamped source: a staff status change no longer hides a website row
 assert.equal(newWebBookings([],[{id:9,source:'web',user_id:null,staff_id:3,status:'confirmed'}]).length,1);
 assert.equal(newWebBookings([],[{id:9,source:'staff',user_id:'u',staff_id:null,status:'confirmed'}]).length,0);

@@ -37,7 +37,7 @@ export function setupOrderComposer({ sb, isAdmin, employee, getServices, getPack
   const mk = (tag, cls, text) => { const el = document.createElement(tag); if (cls) el.className = cls; if (text != null) el.textContent = text; return el; };
   const state = { lines: [], customer: null, request: crypto.randomUUID(), orders: [], filter: "" };
 
-  const services = () => getServices().filter((s) => s.active && !s.archived_at && s.category !== "legacy-import");
+  const services = () => getServices().filter((s) => s.active && !s.archived_at && s.category !== "legacy-import" && s.category !== "web");
   const priced = (s) => Number(s.price || 0);
 
   function totals() {
