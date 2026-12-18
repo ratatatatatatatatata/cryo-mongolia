@@ -402,6 +402,11 @@ async function checkPayment(byHand) {
   finally { bk.checking = false; }
   if (res?.error) { if (byHand) setText("qrStatus", res.error); return; }
   const row = res.data;
+  if (row.status === "paid" && row.booking_status === "cancelled") {
+    stopPolling();
+    setText("qrStatus", "Төлбөр орсон боловч цагийн хугацаа дууссан тул энэ цаг өөр хүнд захиалагдсан байна. Бид тантай удахгүй холбогдож өөр цаг товлоно. Захиалгын дугаар: " + row.ref);
+    return;
+  }
   if (row.status === "paid") return showSuccess(row);
   if (row.status === "expired" || row.status === "failed") {
     stopPolling();

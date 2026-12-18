@@ -1891,7 +1891,8 @@ function renderFreshBookings() {
     if (first.organization) top.append(orgBadge(first));
     if (isBrandNew(g, now)) { const n = document.createElement('span'); n.className = 'new-badge'; n.textContent = 'ШИНЭ'; top.append(n); }
     const dep = depositState(first);
-    if (dep === 'paid') { const d = document.createElement('span'); d.className = 'src-badge src-staff'; d.textContent = `УРЬДЧИЛГАА ${money(first.deposit)} · ${first.bank || ''}`; top.append(d); }
+    if (dep === 'conflict') { const d = document.createElement('span'); d.className = 'vip-badge'; d.textContent = `QPAY ${money(first.deposit)} ТӨЛСӨН · ЦАГ ДАВХЦСАН · ХОЛБОГДОХ`; top.append(d); }
+    else if (dep === 'paid') { const d = document.createElement('span'); d.className = 'src-badge src-staff'; d.textContent = `УРЬДЧИЛГАА ${money(first.deposit)} · ${first.bank || ''}`; top.append(d); }
     else if (dep === 'awaiting') { const d = document.createElement('span'); d.className = 'src-badge'; d.textContent = 'QPAY ТӨЛБӨР ХҮЛЭЭГДЭЖ БАЙНА'; top.append(d); }
     else if (g.waiting) { const w = document.createElement('span'); w.className = 'vip-badge'; w.textContent = 'БАТАЛГААЖУУЛАХ'; top.append(w); }
     const when = document.createElement('span'); when.className = 'fresh-when'; when.textContent = ago(g.createdAt, now); when.title = ubStamp(g.createdAt);
@@ -1908,7 +1909,7 @@ function renderFreshBookings() {
     const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'btn-sm ghost'; edit.textContent = 'Засах';
     edit.onclick = () => openBookingEdit(first);
     if (staffCanChange(first.booked_date)) actions.append(edit);
-    if (g.waiting && dep !== 'awaiting') {
+    if (g.waiting && dep !== 'awaiting' && dep !== 'conflict') {
       const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'btn-sm primary'; ok.textContent = 'Баталгаажуулах';
       ok.onclick = () => confirmWebBookings(g.rows.filter(b => b.status === 'pending'), ok);
       actions.append(ok);

@@ -52,7 +52,11 @@ async function check(ref: string) {
   const { data: row, error } = await db.rpc("web_booking_get", { p_ref: ref });
   if (error) throw error;
   if (!row) return null;
-  if (row.status !== "pending" || !row.invoice_id) return row;
+  if (!row.invoice_id) return row;
+  // An expired hold is still asked for a day: the QPay invoice stays payable after
+  // our 15 minutes, and a late payment must be recorded, not lost.
+  const lateWindow = row.status === "expired" && Date.parse(row.expires_at) > Date.now() - 24 * 3600000;
+  if (row.status !== "pending" && !lateWindow) return row;
   const result = await qpay.check(row.invoice_id);
   const paid = paidAmount(result);
   if (paid >= row.amount) {
@@ -60,6 +64,7 @@ async function check(ref: string) {
     if (payError) throw payError;
     return data;
   }
+  if (lateWindow) return row;
   await db.rpc("web_booking_expire");
   const { data: again } = await db.rpc("web_booking_get", { p_ref: ref });
   return again || row;

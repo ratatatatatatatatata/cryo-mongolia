@@ -35,6 +35,8 @@ assert.deepEqual(fresh[1].rows.map(r=>r.id),[2,1],'slots in time order');
 assert.equal(isBrandNew(fresh[0],now),true);assert.equal(isBrandNew(fresh[1],now),false);
 assert.equal(fresh[2].waiting,true);
 assert.equal(depositState({deposit:100000,bank:'QPay'}),'paid');assert.equal(depositState({status:'pending',note:'Вэб: Бариа засал · QPay урьдчилгаа хүлээгдэж байна'}),'awaiting');assert.equal(depositState({status:'pending'}),'');
+assert.equal(depositState({status:'cancelled',deposit:100000,note:'АНХААР: QPay 100000₮'}),'conflict');
+assert.equal(freshGroups([{id:9,ref:'L',source:'web',status:'cancelled',deposit:100000,note:'… АНХААР: QPay 100000₮ хугацаа дууссаны дараа',created_at:'2026-12-01T00:00:00Z',booked_date:'2026-12-25'}],{now:Date.parse('2026-12-18T00:00:00Z'),today:'2026-12-18'}).length,1,'paid-but-cancelled stays on the strip');
 // alerts follow the stamped source: a staff status change no longer hides a website row
 assert.equal(newWebBookings([],[{id:9,source:'web',user_id:null,staff_id:3,status:'confirmed'}]).length,1);
 assert.equal(newWebBookings([],[{id:9,source:'staff',user_id:'u',staff_id:null,status:'confirmed'}]).length,0);

@@ -66,11 +66,14 @@ export function freshGroups(rows, { now = Date.now(), hours = 24, today = "" } =
   const since = now - hours * 3600000;
   const groups = new Map();
   for (const b of rows || []) {
-    if (b.status === "cancelled") continue;
+    // a deposit paid on a booking that had to be cancelled (QPay paid after the hold ran out
+    // and the time was taken) stays on the strip until the desk sorts it out
+    const paidButCancelled = b.status === "cancelled" && Number(b.deposit) > 0 && /АНХААР: QPay/.test(b.note || "");
+    if (b.status === "cancelled" && !paidButCancelled) continue;
     const created = Date.parse(b.created_at || "");
     const source = bookingSource(b);
     const recent = Number.isFinite(created) && created >= since;
-    const waiting = source === "web" && b.status === "pending" && (!today || !b.booked_date || b.booked_date >= today);
+    const waiting = paidButCancelled || (source === "web" && b.status === "pending" && (!today || !b.booked_date || b.booked_date >= today));
     if (!recent && !waiting) continue;
     const key = String(b.booking_group || b.ref || b.id);
     const g = groups.get(key) || { key, rows: [], source, createdAt: b.created_at, waiting: false };
@@ -86,6 +89,7 @@ export function freshGroups(rows, { now = Date.now(), hours = 24, today = "" } =
 
 /* website deposit: "paid" once QPay has paid it, "awaiting" while the QR is open, else "" */
 export function depositState(b) {
+  if (Number(b?.deposit) > 0 && b?.status === "cancelled") return "conflict";
   if (Number(b?.deposit) > 0) return "paid";
   if (/QPay урьдчилгаа хүлээгдэж байна/.test(b?.note || "") && b?.status === "pending") return "awaiting";
   return "";

@@ -291,6 +291,7 @@ QPay QR код	QPay QR code
 Болих	Cancel
 Төлсөн, шалгах	I have paid, check
 Таны цаг амжилттай баталгаажлаа	Your booking is confirmed
+Төлбөр орсон боловч цагийн хугацаа дууссан тул энэ цаг өөр хүнд захиалагдсан байна. Бид тантай удахгүй холбогдож өөр цаг товлоно. Захиалгын дугаар: 	Your payment arrived, but the hold had run out and the time was taken. We will contact you shortly to arrange another time. Booking number: 
 Хэн захиалж байна	Who is booking
 Хувь хүн	Person
 Байгууллага	Organization
