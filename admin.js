@@ -2,6 +2,7 @@ import { notify as alert, ask as confirm, askText as prompt } from "./admin-dial
 import { setupGlobalSearch } from "./global-search.js";
 import { setupPhoneInputs } from "./phone-input.js";
 import { setupShiftClose } from "./shift-close.js";
+import { askAi, aiAvailable, aiPayload } from "./assistant-ai.js";
 import { newWebBookings, announceWebBookings, clearWebBookingBadge } from "./booking-alerts.js";
 import { previousCustomers } from "./booking-packages.js";
 import { bookingGroups, bookingUsage } from "./booking-groups.js";
@@ -5484,7 +5485,7 @@ function asstBookingLine(row) {
   return `${asstDay(row)} ${row.booked_time || String(row.starts_at || "").slice(11, 16)} · ${asstServiceOf(row)?.name || row.service || "—"} · ${row.customer_name || "—"}`;
 }
 
-function asstHandle(text) {
+function asstHandle(text, { fromAi = false } = {}) {
   const line = String(text || "").trim();
   if (!line) return;
   if (!me) return asstBad("Эхлээд нэвтэрнэ үү.");
@@ -5495,6 +5496,10 @@ function asstHandle(text) {
     asstLast = null;
     return void asstSay("За, болилоо.");
   }
+
+  /* «ai …» sends the line straight to the AI, past the rules */
+  const forced = !fromAi && line.match(/^(?:ai|аи|✦)[\s:,]+(.+)$/i);
+  if (forced && aiAvailable()) { asstDraft = null; asstPending = null; return void asstAskAi(forced[1]); }
 
   const parsed = parseCommand(line, asstCtx());
 
@@ -5549,9 +5554,47 @@ function asstHandle(text) {
     gift: asstGift, package: asstPackage, team: asstTeam, open: asstOpenPage, help: () => asstHelp(),
   };
   const handler = handlers[parsed.intent];
-  if (!handler) return void asstHelp("Ойлгосонгүй. Ингэж бичээд үзээрэй:");
-  try { Promise.resolve(handler(parsed, line)).catch((error) => asstBad("Алдаа гарлаа: " + (error?.message || error))); }
-  catch (error) { asstBad("Алдаа гарлаа: " + (error?.message || error)); }
+  /* The rules took a whole sentence for a name, and nobody has that name:
+     «сайн уу нэг юм асуух гэсэн юм», «нөгөө Батыг үдээс хойш … оруулчих». */
+  const unknownName = !parsed.phone && !parsed.customers.length && parsed.name.split(/\s+/).filter(Boolean).length;
+  const guessed = (parsed.intent === "find" && !parsed.explicit && line.split(/\s+/).length >= 3 && unknownName > 0) || unknownName >= 3;
+  /* without the AI, a line is handled exactly as before */
+  const byRules = () => {
+    if (!handler) return void asstHelp("Ойлгосонгүй. Ингэж бичээд үзээрэй:");
+    try { Promise.resolve(handler(parsed, line)).catch((error) => asstBad("Алдаа гарлаа: " + (error?.message || error))); }
+    catch (error) { asstBad("Алдаа гарлаа: " + (error?.message || error)); }
+  };
+  if ((!handler || guessed) && !fromAi && aiAvailable()) return void asstAskAi(line, byRules);
+  byRules();
+}
+
+/* ── AI fallback: a line the rules could not read is rewritten into the
+   assistant's own commands, which then run (and confirm) as if typed ── */
+let asstAiBusy = false;
+async function asstAskAi(line, byRules = () => asstHelp("Ойлгосонгүй. Ингэж бичээд үзээрэй:")) {
+  if (asstAiBusy) return asstBad("Өмнөх мессежийг боловсруулж байна. Түр хүлээнэ үү.");
+  asstAiBusy = true;
+  const thinking = asstSay("✦ Ойлгохыг оролдож байна…", { tone: "muted" });
+  const ctx = asstCtx();
+  let answer;
+  try {
+    answer = await askAi(sb, aiPayload(line, {
+      examples: HELP_GROUPS.flatMap(([, lines]) => lines),
+      services: ctx.services, staff: ctx.staff, today: ctx.today,
+    }));
+  } finally {
+    asstAiBusy = false;
+    thinking.remove();
+  }
+  if (answer.error === "off") return void byRules();
+  if (answer.error) return asstBad(answer.error, [asstType("Дахин оролдох", line)]);
+  const [first, ...rest] = answer.commands;
+  if (!first) return void asstSay(answer.reply || "Ойлгосонгүй. Арай дэлгэрэнгүй бичнэ үү.", { actions: [asstType("Юу хийж чадах вэ?", "?")] });
+  /* one request at a time: the others are listed for the employee to send
+     next, so a confirmation is never pushed aside by the following command */
+  const later = rest.length ? `\nДараа нь тус тусад нь бичээрэй: ${rest.map((command) => `«${command}»`).join(", ")}` : "";
+  asstSay(`✦ Ингэж ойлголоо: «${first}»` + (answer.reply ? `\n${answer.reply}` : "") + later, { tone: "muted" });
+  asstHandle(first, { fromAi: true });
 }
 
 /* ── booking: ask for whatever is missing, check the slot, then confirm ── */
