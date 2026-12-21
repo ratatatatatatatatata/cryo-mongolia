@@ -30,16 +30,15 @@ export function orderTotals({ lines = [], people = 1, override = "", dType = "pe
     needsReason: discount > 0 || base < subtotal, overpaid: paid > total };
 }
 
-export const MEMBERSHIP_FEE = 100000; // same as private.membership_fee()
 const fmt = (n) => "₮" + Number(n || 0).toLocaleString("en-US");
 
 export function setupOrderComposer({ sb, isAdmin, employee, getServices, getPackages, getCustomers, alert, confirm, onSaved }) {
   const $ = (id) => document.getElementById(id);
   const mk = (tag, cls, text) => { const el = document.createElement(tag); if (cls) el.className = cls; if (text != null) el.textContent = text; return el; };
-  const state = { lines: [], customer: null, request: crypto.randomUUID(), orders: [], filter: "", members: new Map(), memberFee: MEMBERSHIP_FEE };
+  const state = { lines: [], customer: null, request: crypto.randomUUID(), orders: [], filter: "", members: new Map() };
   const digits = (v) => { const d = String(v || "").replace(/\D/g, ""); return d.length === 11 && d.startsWith("976") ? d.slice(3) : d; };
 
-  /* Гишүүнчлэл: 100 000₮ once, then a member's services are 0₮ (the database does the same in order_create). */
+  /* A customer who paid the 100 000₮ (on their first web booking) gets services at 0₮; the database does the same in order_create(). */
   function currentCustomer() {
     if (state.customer?.id) return state.customer;
     const phone = digits($("ocPhone").value);
@@ -49,38 +48,16 @@ export function setupOrderComposer({ sb, isAdmin, employee, getServices, getPack
   const memberFree = () => !!membership() && (Number($("ocPeople").value) || 1) === 1 && $("ocPayer").value !== "organization";
   async function loadMembers() {
     const { data, error } = await sb.from("customer_memberships").select("id, customer_id, customer_name, phone, paid_on, fee").eq("status", "active");
-    state.membersReady = !error;
     state.members = new Map((error ? [] : data || []).map((m) => [Number(m.customer_id), m]));
     renderLines();
   }
   function renderMember() {
     const box = $("ocMemberBox"); if (!box) return;
-    const c = currentCustomer(), m = membership(), note = $("ocMemberNote"), join = $("ocMemberJoin");
-    box.classList.toggle("on", !!m);
-    if (m) note.textContent = memberFree() ? `★ Гишүүн (${m.paid_on}-нд ${fmt(m.fee)} төлсөн) — сонгосон үйлчилгээ үнэгүй.` : `★ Гишүүн — гэхдээ олон хүн / байгууллагын захиалга энгийн үнээр бодогдоно.`;
-    else note.textContent = c ? `Гишүүн биш. Нэг удаа ${fmt(state.memberFee)} төлбөл цаашид үйлчилгээ үнэгүй.` : `Гишүүнчлэл: нэг удаа ${fmt(state.memberFee)} төлсөн үйлчлүүлэгчид үйлчилгээ үнэгүй. Үйлчлүүлэгчээ сонгоно уу.`;
-    join.hidden = !!m || !state.membersReady; $("ocMemberMethod").hidden = join.hidden;
-    join.disabled = !c && !($("ocCustomer").value.trim() && digits($("ocPhone").value).length === 8);
-    join.textContent = `Гишүүн болгох · ${fmt(state.memberFee)}`;
-  }
-  async function joinMembership() {
-    const person = employee();
-    if (!isAdmin() && !person) return alert("Бүртгэх ажилтны нэрээ сонгоно уу.");
-    const c = currentCustomer(), name = c?.full_name || $("ocCustomer").value.trim(), phone = c?.phone || $("ocPhone").value.trim();
-    if (!c && (!name || digits(phone).length !== 8)) return alert("Гишүүн болох үйлчлүүлэгчийн нэр, утсыг оруулна уу.");
-    const method = $("ocMemberMethod").value, label = PAY_METHODS.find(([k]) => k === method)?.[1] || method;
-    if (!(await confirm(`${name}-ийг гишүүн болгох уу? ${fmt(state.memberFee)} ${label}-ээр авна. Цаашид түүний үйлчилгээ үнэгүй болно.`))) return;
-    const button = $("ocMemberJoin"); button.disabled = true; $("ocMemberStatus").textContent = "Хадгалж байна…";
-    state.memberRequest ||= crypto.randomUUID();
-    const { data, error } = await sb.rpc("membership_join", { p: { request_id: state.memberRequest, customer_id: c?.id || null, customer_name: name, phone,
-      staff_id: person?.id || null, payment: { [method]: state.memberFee } } });
-    button.disabled = false;
-    if (error) { $("ocMemberStatus").textContent = "Хадгалж чадсангүй: " + error.message; return; }
-    state.memberRequest = null;
-    state.members.set(Number(data.customer_id), data);
-    if (!state.customer) state.customer = { id: data.customer_id, full_name: data.customer_name, phone: data.phone };
-    $("ocMemberStatus").textContent = `${data.customer_name} гишүүн боллоо · ${fmt(data.fee)} төлсөн.`;
-    renderLines(); onSaved?.(data);
+    const m = membership();
+    box.hidden = !m; box.classList.toggle("on", !!m);
+    $("ocMemberNote").textContent = !m ? "" : memberFree()
+      ? `★ ${m.paid_on}-нд ${fmt(m.fee)} төлсөн — үйлчилгээ нь үнэгүй.`
+      : `★ ${fmt(m.fee)} төлсөн үйлчлүүлэгч — гэхдээ олон хүн / байгууллагын захиалга энгийн үнээр бодогдоно.`;
   }
 
   const services = () => getServices().filter((s) => s.active && !s.archived_at && s.category !== "legacy-import" && s.category !== "web");
@@ -170,7 +147,7 @@ export function setupOrderComposer({ sb, isAdmin, employee, getServices, getPack
     if (t.overpaid) $("ocSaveStatus").textContent = "Төлж буй дүн нийт дүнгээс их байна.";
     else if (/нийт дүнгээс их/.test($("ocSaveStatus").textContent)) $("ocSaveStatus").textContent = "";
     const units = t.rows.reduce((s, l) => s + l.units * t.people, 0);
-    $("ocSave").textContent = (pkg ? `Багц бүртгэх (${units} эрх)` : "Бүртгэх") + (memberFree() ? " · гишүүн, үнэгүй" : "");
+    $("ocSave").textContent = (pkg ? `Багц бүртгэх (${units} эрх)` : "Бүртгэх") + (memberFree() ? " · үнэгүй" : "");
   }
 
   function setPayMode(mode) {
@@ -201,7 +178,7 @@ export function setupOrderComposer({ sb, isAdmin, employee, getServices, getPack
   }
 
   function reset() {
-    state.lines = []; state.customer = null; state.request = crypto.randomUUID(); state.memberRequest = null; $("ocMemberStatus").textContent = "";
+    state.lines = []; state.customer = null; state.request = crypto.randomUUID();
     ["ocCustomer", "ocPhone", "ocOverride", "ocDiscountValue", "ocReason", "ocNote", "ocPkgName", "ocOrg"].forEach((id) => { $(id).value = ""; });
     $("ocPeople").value = "1"; $("ocKind").value = "single"; $("ocTemplate").value = ""; $("ocPayer").value = "person"; $("ocOrgField").hidden = true;
     $("ocPayMode").value = "full"; setPayMode("full");
@@ -356,8 +333,6 @@ export function setupOrderComposer({ sb, isAdmin, employee, getServices, getPack
   // wiring
   customerPicker($("ocCustomer"), getCustomers, (c) => { state.customer = c?.id ? c : null; if (c) $("ocPhone").value = c.phone || ""; renderLines(); });
   $("ocPhone").addEventListener("input", () => { if (state.customer && digits(state.customer.phone) !== digits($("ocPhone").value)) state.customer = null; renderLines(); });
-  $("ocCustomer").addEventListener("input", renderMember);
-  $("ocMemberJoin").addEventListener("click", joinMembership);
   $("ocServiceSearch").addEventListener("input", renderPicker);
   ["ocPeople", "ocOverride", "ocDiscountType", "ocDiscountValue", "ocKind"].forEach((id) => $(id).addEventListener("input", renderLines));
   $("ocKind").addEventListener("change", renderLines);

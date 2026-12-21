@@ -1,9 +1,7 @@
-// Гишүүнчлэл: pay 100 000₮ once, then the order form prices that customer's services at 0₮.
+// A customer who paid 100 000₮ on their first web booking: the order form prices their services at 0₮.
 import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import {MEMBERSHIP_FEE} from '../order-composer.js';
-assert.equal(MEMBERSHIP_FEE,100000);
 
 const {chromium}=createRequire(import.meta.url)('playwright');
 const types={html:'text/html',js:'application/javascript',css:'text/css',svg:'image/svg+xml'};
@@ -19,7 +17,6 @@ const mock=(role,email)=>{
    export const createClient=()=>({auth:{getSession:async()=>({data:{session}}),getUser:async()=>({data:{user:session.user}}),onAuthStateChange(){return{data:{subscription:{unsubscribe(){}}}}},signOut:async()=>({})},
    rpc:async(name,a)=>{window.__rpc.push([name,a]);
      if(name==='order_create')return{data:{id:41,ref:'ORD-2',kind:a.p.kind,customer_name:a.p.customer_name,total:1404000,paid:100000,balance:1304000,status:'open',sale_date:'2026-12-18',people:a.p.people,lines:a.p.lines.map(l=>({service_name:'x',units:l.units})),payments:[]},error:null};
-     if(name==='membership_join')return{data:{id:2,customer_id:6,customer_name:'Сараа',phone:'88112233',fee:100000,paid_on:'2026-12-21',status:'active'},error:null};
      if(name==='open_balances')return{data:[{kind:'contract',id:77,ref:'PKG-77',date:'2026-11-02',customer_name:'Оюука',phone:'99001122',label:'Багц: RE:SET',total:300000,paid:150000,balance:150000,payments:[]},{kind:'receivable',id:3,ref:'BK-3',date:'2026-10-01',customer_name:'Тэмүүлэн',label:'Cryo',total:50000,paid:0,balance:50000,payments:[]}],error:null};
      if(name==='organization_summary')return{data:[{organization:'Голомт банк',contact:'Болор',phone:'99001122',bookings:2,waiting:1,people:12,next_date:'2026-12-21',orders:1,total:600000,paid:200000,balance:400000}],error:null};
      if(name==='package_checkout')return{data:{sale:{}},error:null};
@@ -46,13 +43,12 @@ try{
   await page.waitForFunction(()=>window.__requested.includes('customer_memberships'));
   // a member: services are free, price and payment sections are hidden
   await page.locator('#ocCustomer').fill('bat');await page.locator('.customer-suggestion').first().click();
-  assert.match(await page.locator('#ocMemberNote').innerText(),/★ Гишүүн.*үнэгүй/);
-  assert.equal(await page.locator('#ocMemberJoin').isVisible(),false);
+  assert.match(await page.locator('#ocMemberNote').innerText(),/★ 2026-12-01-нд ₮100,000 төлсөн — үйлчилгээ нь үнэгүй/);
   await page.locator('#ocServices button',{hasText:'Cryo'}).click();await page.locator('#ocServices button',{hasText:'Red Light'}).click();
   assert.equal(await page.locator('#ocTotal').innerText(),'₮0');assert.equal(await page.locator('#ocBalance').innerText(),'₮0');
   assert.equal(await page.locator('#ocLines input[aria-label$="нэгж үнэ"]').first().isDisabled(),true);
   assert.equal(await page.locator('#ocPriceBlock').isVisible(),false);assert.equal(await page.locator('#ocPayMode').isVisible(),false);
-  assert.match(await page.locator('#ocSave').innerText(),/гишүүн, үнэгүй/);
+  assert.match(await page.locator('#ocSave').innerText(),/· үнэгүй/);
   // more than one person: priced as usual
   await page.locator('#ocPeople').fill('2');await page.locator('#ocPeople').dispatchEvent('input');
   assert.equal(await page.locator('#ocTotal').innerText(),'₮260,000');
@@ -61,21 +57,12 @@ try{
   await page.waitForFunction(()=>window.__rpc.some(([n])=>n==='order_create'));
   const p=await page.evaluate(()=>window.__rpc.find(([n])=>n==='order_create')[1].p);
   assert.equal(p.customer_id,5);assert.deepEqual(p.payment,{});assert.equal(p.total_override,null);
-  // a non-member: offer the membership, take 100 000 by Khan, then free
+  // never paid: normal price, no note
   await page.locator('#ocCustomer').fill('Сараа');await page.locator('.customer-suggestion').first().click();
-  assert.match(await page.locator('#ocMemberNote').innerText(),/Гишүүн биш/);
+  assert.equal(await page.locator('#ocMemberBox').isVisible(),false);
   await page.locator('#ocServices button',{hasText:'Cryo'}).click();
   assert.equal(await page.locator('#ocTotal').innerText(),'₮100,000');
-  assert.match(await page.locator('#ocMemberJoin').innerText(),/₮100,000/);
-  await page.locator('#ocMemberMethod').selectOption('khan');
-  await page.locator('#ocMemberJoin').click();
-  await page.locator('.ui-ask').waitFor();await page.locator('#uiAskYes').click();
-  await page.waitForFunction(()=>window.__rpc.some(([n])=>n==='membership_join'));
-  const j=await page.evaluate(()=>window.__rpc.find(([n])=>n==='membership_join')[1].p);
-  assert.equal(j.customer_id,6);assert.deepEqual(j.payment,{khan:100000});assert.equal(j.staff_id,7);assert.match(j.request_id,/^[0-9a-f-]{36}$/);
-  await page.waitForFunction(()=>/гишүүн боллоо/.test(document.getElementById('ocMemberStatus').textContent));
-  assert.equal(await page.locator('#ocTotal').innerText(),'₮0');
-  assert.match(await page.locator('#ocMemberNote').innerText(),/★ Гишүүн/);
+  assert.equal(await page.locator('#ocPriceBlock').isVisible(),true);
   assert.deepEqual(errors,[]);
 }finally{await browser.close();}
-console.log('PASS membership: member services are 0₮, groups priced as usual, 100 000₮ join from the form. Mock data only.');
+console.log('PASS paid-once at the desk: services 0₮ for a customer who paid 100 000₮, groups and others priced as usual. Mock data only.');

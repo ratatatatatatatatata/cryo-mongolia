@@ -1,8 +1,11 @@
 /* Website booking with a QPay deposit.
 
    POST { action: "hold", category, starts_at, name, phone }
-        → holds the time for 15 minutes, opens a QPay invoice for the deposit
-        → { ref, amount, label, booked_date, booked_time, expires_at, qr_image, qr_text, short_url, urls }
+        → first booking for this phone: holds the time for 15 minutes and opens a
+          QPay invoice for 100 000₮
+          → { ref, amount, label, booked_date, booked_time, expires_at, qr_image, qr_text, short_url, urls }
+        → this phone paid the 100 000₮ before: confirmed at once, nothing to pay
+          → { ref, amount: 0, free: true, status: "paid", booking_status: "confirmed", label, booked_date, booked_time }
    POST { action: "check", ref }
         → asks QPay whether the invoice is paid; if so the booking is confirmed
         → { ref, status: pending|paid|expired|failed, booking_status, booked_date, booked_time }
@@ -106,13 +109,18 @@ Deno.serve(async (request) => {
   }
 
   if (body.action === "hold") {
-    if (!cfg.ready) return reply(request, 503, { error: "Онлайн төлбөр түр ажиллахгүй байна. Утсаар холбогдоно уу." });
     if (tooMany(request.headers.get("x-forwarded-for") || "?")) return reply(request, 429, { error: "Хэт олон оролдлого. Түр хүлээнэ үү." });
     const { data: hold, error } = await db.rpc("web_booking_hold", { p: {
       category: body.category, starts_at: body.starts_at, name: body.name, phone: body.phone } });
     if (error) {
       const taken = error.code === "23P01";
       return reply(request, taken ? 409 : 400, { error: taken ? "Энэ цаг дөнгөж захиалагдлаа. Өөр цаг сонгоно уу." : error.message });
+    }
+    // paid the 100 000₮ on an earlier booking: nothing to pay now
+    if (hold.free) return reply(request, 200, hold);
+    if (!cfg.ready) {
+      await db.rpc("web_booking_fail", { p_ref: hold.ref });
+      return reply(request, 503, { error: "Онлайн төлбөр түр ажиллахгүй байна. Утсаар холбогдоно уу." });
     }
     try {
       const invoice = await qpay.invoice({

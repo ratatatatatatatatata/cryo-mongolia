@@ -74,6 +74,7 @@ function toggleMenu() {
 const SLOT_STEP_MINUTES = 30;
 const OPEN_MINUTES = 9 * 60;
 const CLOSE_MINUTES = 21 * 60;
+const FIRST_BOOKING_FEE = 100000; // first booking only; same as private.membership_fee()
 const WD = ["Ням", "Дав", "Мяг", "Лха", "Пүр", "Баа", "Бям"];
 // Used when the database cannot be reached for the list (labels only; booking still needs it).
 const WEB_CATEGORIES = [
@@ -317,9 +318,9 @@ function goStep2() {
   if (!bk.time) return showToast("Цагаа сонгоно уу");
   setText("sum_service", bk.category.label);
   setText("sum_date", whenText());
-  setText("sum_deposit", moneyMn(bk.category.deposit));
+  setText("sum_deposit", `Анх удаа ${moneyMn(FIRST_BOOKING_FEE)} · дараагийнх үнэгүй`);
   const pay = document.getElementById("bookingPayButton");
-  if (pay) pay.textContent = bk.org ? "Захиалга илгээх →" : `QPay-аар ${moneyMn(bk.category.deposit)} төлөх →`;
+  if (pay) pay.textContent = bk.org ? "Захиалга илгээх →" : "Үргэлжлүүлэх →";
   setBookingWho(bk.org);
   setStepDots(2);
   showPanel("step2");
@@ -355,6 +356,8 @@ async function startPayment() {
     return;
   }
   bk.hold = { ...res.data, name, phone };
+  // paid the 100 000₮ on an earlier booking: confirmed, no QR
+  if (res.data.free) return showSuccess(res.data);
   showQR(res.data);
 }
 
@@ -424,8 +427,10 @@ function stopPolling() {
 
 function showSuccess(row) {
   stopPolling();
+  const free = !!row.free;
   setText("successTitle", "Таны цаг амжилттай баталгаажлаа");
-  setText("successSub", "Урьдчилгаа төлөгдлөө. Тохирсон цагтаа ирээрэй.");
+  setText("successSub", free ? "Та өмнө нь 100,000₮ төлсөн тул энэ захиалга үнэгүй. Тохирсон цагтаа ирээрэй."
+    : "Төлбөр орлоо. Цаашдын захиалгууд тань үнэгүй. Тохирсон цагтаа ирээрэй.");
   setText("bookingRef", row.ref);
   const det = document.getElementById("confirmDetails");
   if (det) {
@@ -434,7 +439,7 @@ function showSuccess(row) {
     who.textContent = `${bk.hold.name} · ${bk.hold.phone}`;
     det.replaceChildren(who, document.createElement("br"),
       `❄ ${bk.category?.label || ""} · ${whenText()}`, document.createElement("br"),
-      `Урьдчилгаа ${moneyMn(row.amount || bk.hold.amount)} төлсөн`);
+      free ? "Үнэгүй (өмнө 100,000₮ төлсөн)" : `${moneyMn(row.amount || bk.hold.amount)} төлсөн · дараагийнх үнэгүй`);
   }
   setStepDots(3);
   showPanel("step3");

@@ -282,6 +282,12 @@ QR код авах →	Get QR code →
 Өдөр, цаг	Date and time
 Урьдчилгаа	Deposit
 Урьдчилгааг QPay-аар төлөхөд цаг шууд баталгаажна. Урьдчилгаа нь үйлчилгээний төлбөрөөс хасагдана.	Your time is confirmed as soon as the deposit is paid by QPay. The deposit is deducted from the service price.
+Анх удаа ₮100,000 · дараагийнх үнэгүй	First time ₮100,000 · free after that
+Анхны захиалгадаа нэг удаа 100,000₮-ийг QPay-аар төлнө. Дараагийн бүх захиалга тань үнэгүй бөгөөд шууд баталгаажна.	You pay 100,000₮ once by QPay on your first booking. Every booking after that is free and confirmed at once.
+Тохирсон цагтаа ирээрэй.	Please come at your booked time.
+Та өмнө нь 100,000₮ төлсөн тул энэ захиалга үнэгүй. Тохирсон цагтаа ирээрэй.	You paid 100,000₮ before, so this booking is free. Please come at your booked time.
+Төлбөр орлоо. Цаашдын захиалгууд тань үнэгүй. Тохирсон цагтаа ирээрэй.	Payment received. Your future bookings are free. Please come at your booked time.
+Үнэгүй (өмнө 100,000₮ төлсөн)	Free (paid 100,000₮ before)
 QPay-аар төлөх →	Pay with QPay →
 QPay-аар төлөх	Pay with QPay
 Банкны аппаараа QR кодыг уншуулах эсвэл доорх банкаа сонгоно уу.	Scan the QR code with your bank app or choose your bank below.
