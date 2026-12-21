@@ -818,6 +818,7 @@
           <div class="field" id="ocOrgField" hidden><label for="ocOrg">Байгууллагын нэр *</label><input class="ctl" id="ocOrg" maxlength="200"></div>
           <div class="field"><label for="ocDate">Огноо</label><input class="ctl" id="ocDate" type="date"></div>
         </div>
+        <div class="oc-member" id="ocMemberBox"><span id="ocMemberNote" class="oc-member-note"></span><select class="ctl sm" id="ocMemberMethod" aria-label="Гишүүнчлэлийн төлбөрийн хэлбэр"><option value="cash">Бэлэн</option><option value="khan">Хаан</option><option value="golomt">Голомт</option><option value="invoice">Нэхэмжлэх</option><option value="barter">Бартер</option></select><button class="btn-sm primary" id="ocMemberJoin" type="button">Гишүүн болгох</button><span id="ocMemberStatus" role="status" class="page-sub"></span></div>
         <div class="form-sub">2. Үйлчилгээ</div>
         <div class="form-grid">
           <div class="field"><label for="ocKind">Төрөл</label><select class="ctl" id="ocKind"><option value="single">Нэг удаагийн үйлчилгээ (багцгүй)</option><option value="package">Багц — эрх үлдэнэ</option></select></div>
@@ -830,6 +831,7 @@
           <thead><tr><th>Үйлчилгээ</th><th>Тоо (1 хүнд)</th><th>Нэгж үнэ ₮</th><th>Дүн</th><th></th></tr></thead>
           <tbody id="ocLines"></tbody>
         </table></div>
+        <div id="ocPriceBlock">
         <div class="form-sub">3. Үнэ, хөнгөлөлт</div>
         <div class="form-grid">
           <div class="field"><label for="ocOverride">Нийт дүнг өөрчлөх ₮</label><input class="ctl" id="ocOverride" type="number" min="0" step="1000" placeholder="Хоосон бол автоматаар"></div>
@@ -837,9 +839,10 @@
           <div class="field"><label for="ocDiscountValue">Хөнгөлөлтийн хэмжээ</label><input class="ctl" id="ocDiscountValue" type="number" min="0" step="1"></div>
           <div class="field" id="ocReasonField" hidden><label for="ocReason">Хөнгөлөлтийн шалтгаан *</label><input class="ctl" id="ocReason" maxlength="500"></div>
         </div>
+        </div>
         <div class="form-sub">4. Төлбөр</div>
         <div class="form-grid">
-          <div class="field"><label for="ocPayMode">Хэрхэн төлөх</label><select class="ctl" id="ocPayMode"><option value="full">Бүтэн төлөх</option><option value="split">Хувааж / урьдчилгаа төлөх</option><option value="later">Дараа төлөх</option></select></div>
+          <div class="field" id="ocPayModeField"><label for="ocPayMode">Хэрхэн төлөх</label><select class="ctl" id="ocPayMode"><option value="full">Бүтэн төлөх</option><option value="split">Хувааж / урьдчилгаа төлөх</option><option value="later">Дараа төлөх</option></select></div>
           <div class="field" id="ocFullMethodField"><label for="ocFullMethod">Төлбөрийн хэлбэр</label><select class="ctl" id="ocFullMethod"><option value="cash">Бэлэн</option><option value="khan">Хаан</option><option value="golomt">Голомт</option><option value="invoice">Нэхэмжлэх</option><option value="barter">Бартер</option></select></div>
           <div class="field"><label for="ocNote">Тэмдэглэл</label><input class="ctl" id="ocNote" maxlength="1000"></div>
         </div>
