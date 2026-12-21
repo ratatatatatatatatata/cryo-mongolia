@@ -1,5 +1,14 @@
+import { notify as alert, ask as confirm, askText as prompt } from "./admin-dialogs.js";
+import { setupGlobalSearch } from "./global-search.js";
+import { setupPhoneInputs } from "./phone-input.js";
+import { setupShiftClose } from "./shift-close.js";
+import { setupChecklist } from "./checklist.js";
+import { setupOrderComposer } from "./order-composer.js";
+import { askAi, aiAvailable, aiPayload } from "./assistant-ai.js";
+import { newWebBookings, announceWebBookings, clearWebBookingBadge } from "./booking-alerts.js";
 import { previousCustomers } from "./booking-packages.js";
 import { bookingGroups, bookingUsage } from "./booking-groups.js";
+import { bookingSource, registrarName, noteText, ubStamp, ago, freshGroups, isBrandNew, depositState, SOURCE_LABEL } from "./booking-fresh.js";
 /* ══════════════════════════════════════════════════════════════
    °CRYO Mongolia — admin dashboard
    Supabase auth + role-gated reporting. No build step.
@@ -9,6 +18,7 @@ import { bookingGroups, bookingUsage } from "./booking-groups.js";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { customerPicker } from "./customer-picker.js";
 import { matchesName, nameKey } from "./name-search.js";
+import { renderCustomerHistory } from "./customer-history.js";
 import "./booking-time.js";
 import { parseCommand, freeTimes, describeDay, findNamed, findCustomers, sameName, similarCustomers, similarNames, HELP_GROUPS, METHOD_LABEL } from "./staff-assistant.js";
 
@@ -71,6 +81,9 @@ let bkSelectedSlots = [];
 let bkFrom = '', bkTo = ''; // applied only when «Шүүх» is pressed
 let bkSubService = {}; // calendar id → chosen treatment id
 let bkTeams = [];
+let bkScope = "upcoming"; // upcoming | today | all
+let bkOrder = "time";     // time | created
+let bkSource = "all";     // all | web | staff
 let todayStage = "all";
 let bookingsLoadState = "loading";
 let cpkSearch = "";
@@ -82,6 +95,8 @@ let attendanceStaff = "all";
 let selectedAttendanceDate = localDateKey(new Date());
 let sharedStaffId = null;
 let paymentBooking = null;
+let checklist = null;
+let orders = null;
 window.addEventListener('cryo:booking-updated',({detail})=>{const row=cache.bookings.find(b=>b.id===detail?.id);if(row)Object.assign(row,detail);renderBookings();});
 
 window.addEventListener("cryo:sale-saved", ({ detail: sale }) => {
@@ -172,7 +187,7 @@ function fmtDate(v) {
   sb = createClient(CFG.url, CFG.anonKey);
 
   wireAuthForm();
-  $("signOut").addEventListener("click", () => sb.auth.signOut());
+  $("signOut").addEventListener("click", () => { writeShiftStaff(null); sb.auth.signOut(); });
   $("denyOut").addEventListener("click", () => sb.auth.signOut());
   $("refreshBtn").addEventListener("click", loadAll);
 
@@ -228,7 +243,8 @@ async function route() {
   badge.textContent = ROLE_MN[me.role] || me.role;
   badge.className = "side-role role-" + me.role;
   const isAdmin = me.role === "owner" || me.role === "admin";
-  ADMIN_ONLY_NAV.forEach((id) => show($(id), isAdmin && (id !== "navUsers" || me.role === "owner")));
+  /* user rights and the one-off Excel migration check are for the owner only */
+  ADMIN_ONLY_NAV.forEach((id) => show($(id), isAdmin && ((id !== "navUsers" && id !== "navCoverage") || me.role === "owner")));
   show($("navBookings"), true);
   show($("navMessages"), true);
   show($("navCustomers"), true);
@@ -253,8 +269,7 @@ async function route() {
   $("repTitle").textContent = me.role === "staff" ? "Өнөөдрийн борлуулалт" : "Тайлан";
   show($("repFiltersPanel"), isAdmin);
   document.body.classList.toggle('staff-readonly-reports', !isAdmin);
-  if (!isAdmin) $("navReports").parentElement.insertBefore($("navReports"), document.querySelector('.side-foot'));
-  else $("navReports").parentElement.insertBefore($("navReports"), $("navLedger"));
+  syncNavGroups();
 
   if (!isAdmin) {
     switchView("bookings");
@@ -262,6 +277,28 @@ async function route() {
 
   bookingsLoadState = "loading";
   renderTodayDesk();
+  setupPhoneInputs();
+  setupShiftClose({
+    getSales: () => cache.sales, getBookings: () => cache.bookings, today: bookingDateToday, money,
+    staffName: () => (isSharedStaffAccount() ? cache.staff.find((s) => Number(s.id) === Number(sharedStaffId))?.name : "") || "",
+  });
+  checklist ??= setupChecklist({
+    sb, isAdmin: isAdminUser, employee: bookingEmployee, staff: () => cache.staff, alert, confirm,
+    onEmployeeNeeded: () => $("sharedStaffSelect")?.focus?.(),
+  });
+  if (!orders) {
+  orders = setupOrderComposer({
+    sb, isAdmin: isAdminUser, employee: bookingEmployee, alert, confirm,
+    getServices: () => cache.services, getPackages: () => cache.packages,
+    getCustomers: () => previousCustomers(cache.customers, cache.bookings, cache.sales),
+    onSaved: async () => { await refreshCustomers(); if (isAdminUser()) { const r = await fetchAll(() => sb.from("sales").select("*").is("archived_at", null).order("sale_date", { ascending: false }).order("id", { ascending: false })); if (!r.error) { cache.sales = r.data; renderReports(); renderLedger(); } } },
+  });
+  $("todayNewOrder")?.addEventListener("click", () => switchView("orders"));
+  }
+  setupGlobalSearch({
+    getData: () => ({ customers: cache.customers, bookings: cache.bookings, contracts: contractRows(), sales: cache.sales }),
+    switchView, money, today: bookingDateToday,
+  });
   await loadAll();
   setupBookingRealtime();
   setupAttendanceRealtime();
@@ -275,7 +312,12 @@ function setupBookingRealtime() {
       const result = await fetchAll(() => sb.from("bookings").select("*").order("created_at", { ascending: false }).order("id", { ascending: false }));
       if (!result.error) {
         bookingsLoadState = "ready";
+        const fresh = newWebBookings(cache.bookings, result.data || []);
         cache.bookings = result.data || [];
+        announceWebBookings(fresh, {
+          notify: alert,
+          onBookingsScreen: () => document.querySelector('.view.on')?.dataset.panel === "bookings" && !document.hidden,
+        });
         const salesResult=await fetchAll(() => sb.from('sales').select('*').is('archived_at',null).order('id'));
         if (!salesResult.error) { cache.sales=salesResult.data || []; renderReports(); renderLedger(); }
         renderBookings();
@@ -389,8 +431,22 @@ function wireNav() {
         s.classList.toggle("on", s.dataset.panel === v);
       });
       syncSharedStaffPickerVisibility(v);
+      if(v==="bookings")clearWebBookingBadge();
       if(v==="reports")void loadTodayMoneyReport();
+      if(v==="checklist")void checklist?.load();
+      if(v==="orders"){orders?.render();void orders?.loadOrders();}
     });
+  });
+}
+
+/* hide a menu heading when the role sees none of the items under it */
+function syncNavGroups() {
+  document.querySelectorAll(".side .nav-group").forEach((label) => {
+    let any = false;
+    for (let el = label.nextElementSibling; el && !el.classList.contains("nav-group") && !el.classList.contains("side-foot"); el = el.nextElementSibling) {
+      if (el.classList.contains("nav-item") && el.style.display !== "none") any = true;
+    }
+    label.style.display = any ? "" : "none";
   });
 }
 
@@ -398,7 +454,10 @@ function switchView(view) {
   document.querySelectorAll(".nav-item[data-view]").forEach((b) => b.classList.toggle("on", b.dataset.view === (view === "ledger" ? "reports" : view)));
   document.querySelectorAll(".view").forEach((s) => s.classList.toggle("on", s.dataset.panel === view));
   syncSharedStaffPickerVisibility(view);
+  if(view==="bookings")clearWebBookingBadge();
   if(view==="reports")void loadTodayMoneyReport();
+  if(view==="checklist")void checklist?.load();
+  if(view==="orders"){orders?.render();void orders?.loadOrders();}
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -437,62 +496,73 @@ async function fetchAll(build, max = 50000) {
 }
 
 async function loadAll() {
-  const jobs = [
-    () => sb.from("bookings").select("*").order("created_at", { ascending: false }).order("id", { ascending: false }),
-    () => sb.from("contact_messages").select("*").order("created_at", { ascending: false }).order("id", { ascending: false }),
-    () => sb.from("services").select("*").order("sort", { ascending: true }),
-    () => sb.from("packages").select("*").is("archived_at", null).order("sort", { ascending: true }),
-    () => sb.from("report_monthly").select("*"),
-    () => sb.from("sales").select("*").is("archived_at", null).order("sale_date", { ascending: false }).order("id", { ascending: false }),
-    () => sb.from("expenses").select("*").order("spend_date", { ascending: false }).order("id", { ascending: false }),
-    () => sb.from("staff").select("*").order("sort", { ascending: true }),
-    () => sb.from("customers").select("*").order("updated_at", { ascending: false }).order("id", { ascending: false }),
-    () => sb.from("attendance").select("*").order("work_date", { ascending: false }).order("id", { ascending: false }),
-    () => sb.from("inventory_items").select("*").order("name", { ascending: true }),
-    () => sb.from("staff_workdays").select("*").order("work_date", { ascending: false }).order("id", { ascending: false }),
-    () => sb.from("daily_staff_status").select("*").order("work_date", { ascending: false }).order("id", { ascending: false }),
-    () => sb.from("customer_package_contracts").select("*").order("purchased_on", { ascending: false }).order("id", { ascending: false }),
-    () => sb.from("package_redemptions").select("id,contract_id,session_id,used_on,units,service_id,service_label,staff_id,notes").order("id", { ascending: true }),
-    () => sb.from("payroll").select("*").order("work_date", { ascending: false }).order("id", { ascending: false }),
-    () => sb.from("sale_deletion_requests").select("*").order("created_at", { ascending: false }).order("id", { ascending: false }),
+  const isAdmin = isAdminUser();
+  /* Two waves. The first carries what the reception desk and the booking,
+     customer and package screens need, so staff can start working while the
+     history and admin-only tables are still on their way. Tables that only
+     admin screens read are not requested for staff at all: row level security
+     refuses most of them anyway, and each refusal cost a round trip. */
+  const first = {
+    bookings: () => sb.from("bookings").select("*").order("created_at", { ascending: false }).order("id", { ascending: false }),
+    services: () => sb.from("services").select("*").order("sort", { ascending: true }),
+    packages: () => sb.from("packages").select("*").is("archived_at", null).order("sort", { ascending: true }),
+    staff: () => sb.from("staff").select("*").order("sort", { ascending: true }),
+    customers: () => sb.from("customers").select("*").order("updated_at", { ascending: false }).order("id", { ascending: false }),
+  };
+  const second = {
+    messages: () => sb.from("contact_messages").select("*").order("created_at", { ascending: false }).order("id", { ascending: false }),
+    sales: () => sb.from("sales").select("*").is("archived_at", null).order("sale_date", { ascending: false }).order("id", { ascending: false }),
+    attendance: () => sb.from("attendance").select("*").order("work_date", { ascending: false }).order("id", { ascending: false }),
+    workdays: () => sb.from("staff_workdays").select("*").order("work_date", { ascending: false }).order("id", { ascending: false }),
+    dailyStatus: () => sb.from("daily_staff_status").select("*").order("work_date", { ascending: false }).order("id", { ascending: false }),
+    contracts: () => sb.from("customer_package_contracts").select("*").order("purchased_on", { ascending: false }).order("id", { ascending: false }),
+    redemptions: () => sb.from("package_redemptions").select("id,contract_id,session_id,used_on,units,service_id,service_label,staff_id,notes").order("id", { ascending: true }),
+    saleDeletionRequests: () => sb.from("sale_deletion_requests").select("*").order("created_at", { ascending: false }).order("id", { ascending: false }),
     /* the shift plan and the visit ledger; either table may not exist yet on an older database */
-    () => sb.from("staff_schedule").select("id,staff_id,staff_name,work_date,shift_start,shift_end,note").order("work_date", { ascending: true }).order("id", { ascending: true }),
-    () => sb.from("service_sessions").select("id,session_date,customer_label,service_id,service_label,notes").order("session_date", { ascending: false }).order("id", { ascending: false }),
-  ];
-  const PROFILE_AT = jobs.length;
+    schedule: () => sb.from("staff_schedule").select("id,staff_id,staff_name,work_date,shift_start,shift_end,note").order("work_date", { ascending: true }).order("id", { ascending: true }),
+    sessions: () => sb.from("service_sessions").select("id,session_date,customer_label,service_id,service_label,notes").order("session_date", { ascending: false }).order("id", { ascending: false }),
+  };
+  if (isAdmin) {
+    Object.assign(second, {
+      months: () => sb.from("report_monthly").select("*"),
+      expenses: () => sb.from("expenses").select("*").order("spend_date", { ascending: false }).order("id", { ascending: false }),
+      inventory: () => sb.from("inventory_items").select("*").order("name", { ascending: true }),
+      payroll: () => sb.from("payroll").select("*").order("work_date", { ascending: false }).order("id", { ascending: false }),
+    });
+  }
   if (me.role === "owner") {
-    jobs.push(() => sb.from("profiles").select("*").order("created_at", { ascending: true }));
+    second.users = () => sb.from("profiles").select("*").order("created_at", { ascending: true });
   }
 
-  const res = await Promise.all(jobs.map((job) => fetchAll(job)));
-  bookingsLoadState = res[0].error ? "error" : "ready";
-  if (!res[0].error) cache.bookings = res[0].data || [];
-  cache.messages = res[1].data || [];
-  cache.services = res[2].data || [];
-  cache.packages = res[3].data || [];
-  cache.months = res[4].data || [];
-  cache.sales = res[5].data || [];
-  cache.expenses = res[6].data || [];
-  cache.staff = res[7].data || [];
+  const run = async (jobs) => {
+    const keys = Object.keys(jobs);
+    const res = await Promise.all(keys.map((key) => fetchAll(jobs[key])));
+    const out = {};
+    keys.forEach((key, i) => { out[key] = res[i]; });
+    return out;
+  };
+  const take = (res, keys) => keys.forEach((key) => {
+    if (!res[key]) return;
+    if (res[key].error) console.warn("[admin] load " + key + ":", res[key].error.message);
+    cache[key] = res[key].data || [];
+  });
+
+  /* wave 1: the desk */
+  const a = await run(first);
+  bookingsLoadState = a.bookings.error ? "error" : "ready";
+  if (!a.bookings.error) cache.bookings = a.bookings.data || [];
+  take(a, ["services", "packages", "staff", "customers"]);
   setupSharedStaffPicker();
-  cache.customers = res[8].data || [];
-  cache.attendance = res[9].data || [];
-  cache.inventory = res[10].data || [];
-  cache.workdays = res[11].data || [];
-  cache.dailyStatus = res[12].data || [];
-  cache.contracts = res[13].data || [];
-  cache.redemptions = res[14].data || [];
-  cache.payroll = res[15].data || [];
-  cache.saleDeletionRequests = res[16].data || [];
-  cache.schedule = res[17].data || [];
-  cache.sessions = res[18].data || [];
-  renderShiftPlan();
-  cache.users = res[PROFILE_AT] ? res[PROFILE_AT].data || [] : [];
+  renderBookings();
+  renderServices();
+  renderPackages();
+  renderCustomers();
+  renderStaff();
 
-  const firstErr = res.find((r) => r.error);
-  if (firstErr && firstErr.error) {
-    console.warn("[admin] load:", firstErr.error.message);
-  }
+  /* wave 2: history and the rest */
+  const b = await run(second);
+  take(b, Object.keys(second));
+  renderShiftPlan();
 
   renderOverview();
   renderCoverage();
@@ -502,15 +572,37 @@ async function loadAll() {
   renderReports();
   renderBookings();
   renderMessages();
-  renderServices();
   renderPackages();
   renderContracts();
   renderPayroll();
   renderUsers();
   renderCustomers();
-  renderStaff();
   renderAttendance();
   renderInventory();
+}
+
+/* The shared staff login used to forget whose shift it was whenever the tab
+   closed or a second tab opened, so every save asked for the name again.
+   Remember the choice on this device until the Ulaanbaatar day ends (open
+   attendance closes at midnight too), then ask again. */
+const SHIFT_STAFF_KEY = "cryo-shift-staff";
+function shiftDay() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ulaanbaatar" }).format(new Date());
+}
+function readShiftStaff() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SHIFT_STAFF_KEY) || "null");
+    if (saved && saved.day === shiftDay()) return Number(saved.id) || null;
+    localStorage.removeItem(SHIFT_STAFF_KEY);
+  } catch {}
+  return Number(sessionStorage.getItem("cryo-active-staff")) || null;
+}
+function writeShiftStaff(id) {
+  try {
+    if (id) localStorage.setItem(SHIFT_STAFF_KEY, JSON.stringify({ id, day: shiftDay() }));
+    else localStorage.removeItem(SHIFT_STAFF_KEY);
+    sessionStorage.removeItem("cryo-active-staff");
+  } catch {}
 }
 
 function setupSharedStaffPicker() {
@@ -522,7 +614,7 @@ function setupSharedStaffPicker() {
   if (!isSharedStaffAccount()) return;
 
   const activeStaff = cache.staff.filter((staff) => staff.active);
-  const saved = Number(sessionStorage.getItem("cryo-active-staff"));
+  const saved = readShiftStaff();
   if (!activeStaff.some((staff) => Number(staff.id) === Number(sharedStaffId))) {
     sharedStaffId = activeStaff.some((staff) => Number(staff.id) === saved)
       ? saved
@@ -537,6 +629,7 @@ function setupSharedStaffPicker() {
     select.appendChild(option);
   });
   select.value = sharedStaffId ? String(sharedStaffId) : "";
+  wrap.classList.toggle("need", !sharedStaffId);
   select.onchange = () => {
     setSharedStaffSelection(select.value);
   };
@@ -548,8 +641,8 @@ function syncSharedStaffPickerVisibility(view) {
 
 function setSharedStaffSelection(value) {
   sharedStaffId = Number(value) || null;
-  if (sharedStaffId) sessionStorage.setItem("cryo-active-staff", String(sharedStaffId));
-  else sessionStorage.removeItem("cryo-active-staff");
+  writeShiftStaff(sharedStaffId);
+  $("sharedStaffPicker")?.classList.toggle("need", !sharedStaffId);
   if ($("sharedStaffSelect")) $("sharedStaffSelect").value = sharedStaffId ? String(sharedStaffId) : "";
   if ($("attSelfStaff")) $("attSelfStaff").value = sharedStaffId ? String(sharedStaffId) : "";
   if ($("ledForm")) $("ledForm").style.display = "none";
@@ -659,10 +752,23 @@ async function saveCustomer() {
   const email = $("cusEmail").value.trim().toLowerCase();
   const note = $("cusNote").value.trim();
   if (!fullName) return alert("Үйлчлүүлэгчийн нэр оруулна уу.");
-  if (phone.length !== 8) return alert("Утасны дугаарыг 8 оронтой оруулна уу.");
+  if (phone.length !== 8) return alert("Утасны дугаарыг 8 оронтой оруулна уу." + (phone.length ? ` Одоо ${phone.length} оронтой байна.` : ""));
 
   const duplicate = cache.customers.find((c) => normalizePhone(c.phone) === phone && Number(c.id) !== Number(customerEditing?.id));
-  if (duplicate) return alert("Энэ утасны дугаартай үйлчлүүлэгч бүртгэлтэй байна.");
+  if (duplicate) {
+    alert(`Энэ утасны дугаартай үйлчлүүлэгч бүртгэлтэй байна: ${duplicate.full_name}. Түүнийг нээлээ.`);
+    closeCustomerForm();
+    return openCustomerHistory(duplicate);
+  }
+  // Same name written in Latin or Cyrillic is probably the same person: ask before a second record.
+  if (!customerEditing) {
+    const sameName = cache.customers.filter((c) => nameKey(c.full_name) === nameKey(fullName));
+    if (sameName.length) {
+      const list = sameName.slice(0, 5).map((c) => `${c.full_name} · ${c.phone || "утасгүй"}`).join("\n");
+      const ok = await confirm(`Ижил нэртэй үйлчлүүлэгч бүртгэлтэй байна:\n${list}\n\nӨөр хүн мөн бол шинээр бүртгэнэ үү.`, { ok: "Шинээр бүртгэх" });
+      if (!ok) return;
+    }
+  }
 
   const btn = $("cusSave");
   if (btn.disabled) return;
@@ -738,14 +844,63 @@ function renderCustomers() {
     tr.appendChild(cell(fmtDate(customer.created_at), "t-mono"));
     tr.appendChild(cell(customer.notes || "—", "record-note"));
     const actions = document.createElement("td");
+    const history = document.createElement("button");
+    history.className = "btn-sm";
+    history.textContent = "Түүх";
+    history.addEventListener("click", () => openCustomerHistory(customer));
     const edit = document.createElement("button");
     edit.className = "btn-sm ghost";
     edit.textContent = "Засах";
     edit.addEventListener("click", () => openCustomerForm(customer));
-    actions.appendChild(edit);
+    actions.append(history, " ", edit);
+    nameCell.classList.add("t-link");
+    nameCell.addEventListener("click", () => openCustomerHistory(customer));
     tr.appendChild(actions);
     body.appendChild(tr);
   });
+}
+
+let customerHistoryId = null;
+async function openCustomerHistory(customer) {
+  const host = $("cusHistory");
+  if (!host || !customer?.id) return;
+  customerHistoryId = Number(customer.id);
+  host.hidden = false;
+  host.innerHTML = '<div class="empty">Түүхийг ачаалж байна…</div>';
+  host.scrollIntoView({ behavior: "smooth", block: "start" });
+  const [history, similar] = await Promise.all([
+    sb.rpc("customer_history", { p_customer_id: customer.id }),
+    sb.rpc("customer_similar", { p_name: customer.full_name, p_phone: null, p_exclude: customer.id }),
+  ]);
+  if (customerHistoryId !== Number(customer.id)) return;
+  if (history.error) {
+    host.innerHTML = "";
+    notice(host, "error", history.error.code === "PGRST202"
+      ? "Түүхийн шинэчлэл өгөгдлийн санд суугаагүй байна. Админ migration-аа ажиллуулна уу."
+      : "Түүхийг ачаалж чадсангүй. Дахин оролдоно уу.");
+    return;
+  }
+  renderCustomerHistory(host, history.data, {
+    isAdmin: isAdminUser(),
+    similar: similar.error ? [] : similar.data || [],
+    onClose: closeCustomerHistory,
+    onNewOrder: orders ? (c) => { switchView("orders"); orders.prefill(c); } : null,
+    onMerge: mergeCustomers,
+  });
+}
+function closeCustomerHistory() {
+  customerHistoryId = null;
+  const host = $("cusHistory");
+  if (host) { host.hidden = true; host.innerHTML = ""; }
+}
+async function mergeCustomers(keep, drop) {
+  const ok = await confirm(`«${drop.full_name} · ${drop.phone || "утасгүй"}» бүртгэлийн бүх түүх, багц, төлбөрийг «${keep.full_name}» руу шилжүүлээд давхар бүртгэлийг устгах уу?`, { ok: "Нэгтгэх" });
+  if (!ok) return;
+  const { data, error } = await sb.rpc("customer_merge", { p_keep: keep.id, p_drop: drop.id });
+  if (error) return alert(error.message || "Нэгтгэж чадсангүй.");
+  cache.customers = [data, ...cache.customers.filter((c) => ![Number(keep.id), Number(drop.id)].includes(Number(c.id)))];
+  renderCustomers();
+  openCustomerHistory(data);
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -1356,7 +1511,7 @@ function renderTodayDesk({listOnly=false}={}) {
       const openClaim=btn('Авлагаар бүртгэх',async()=>{
         const actor=bookingEmployee();
         if(!actor&&!isAdminUser()){note.textContent='Бүртгэх ажилтнаа сонгоно уу.';return;}
-        if(!confirm(who+' · '+money(amount)+'-ийг авлагаар бүртгэх үү? Одоо орсон мөнгө гэж тооцохгүй.'))return;
+        if(!(await confirm(who+' · '+money(amount)+'-ийг авлагаар бүртгэх үү? Одоо орсон мөнгө гэж тооцохгүй.')))return;
         openClaim.disabled=true;
         try{
           await todayMoneyRequest(draft(actor,'open'));
@@ -1380,7 +1535,7 @@ function renderTodayDesk({listOnly=false}={}) {
         organization.append(orgForm,mk('p','Баримт бичгийн дугаарыг бүртгэнэ. Мөнгө орсон гэж тооцохгүй.','page-sub'));
         orgForm.onsubmit=async e=>{
           e.preventDefault();if(!payer.value.trim()||!invoice.value.trim())return;
-          if(!confirm(payer.value.trim()+' байгууллагад '+money(amount)+' авлага бүртгэх үү?'))return;
+          if(!(await confirm(payer.value.trim()+' байгууллагад '+money(amount)+' авлага бүртгэх үү?')))return;
           orgSave.disabled=true;
           try{
             await todayMoneyRequest({action:'open_organization',booking_id:b.id,staff_id:null,payer_label:payer.value.trim(),invoice_ref:invoice.value.trim()});
@@ -1409,7 +1564,7 @@ function renderTodayDesk({listOnly=false}={}) {
         const values=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,Number(v.value)]));
         const paid=Object.values(values).reduce((a,b)=>a+b,0);
         if(Object.values(values).some(x=>!Number.isSafeInteger(x)||x<0)||paid<=0||paid>amount){note.textContent='Дүн 0-ээс их, '+money(amount)+'-өөс хэтрэхгүй байна.';return;}
-        if(paid<amount&&!confirm(money(paid)+' орсныг, '+money(amount-paid)+' авлага үлдсэнийг бүртгэх үү?'))return;
+        if(paid<amount&&!(await confirm(money(paid)+' орсныг, '+money(amount-paid)+' авлага үлдсэнийг бүртгэх үү?')))return;
         const body=draft(actor,'open_collect',values);
         save.disabled=true;
         try{
@@ -1471,7 +1626,7 @@ function renderTodayDesk({listOnly=false}={}) {
         if(!pick.value){note.textContent='Үйлчилгээ үзүүлсэн ажилтнаа сонгоно уу.';pick.focus();return;}
         if(!employee&&!isAdminUser()){note.textContent='Бүртгэх ажилтны нэрээ сонгоно уу.';return;}
         if(unresolved.length&&!packageSelect.value){packagesStatus.textContent='Эрх хасахын тулд баталгаатай багц сонгоно уу.';return;}
-        if(stage==='waiting'&&!confirm('Ирэлт бүртгэгдээгүй байна. Үйлчилгээг өмнө нь хийсэн бол дууссанаар бүртгэнэ үү.'))return;
+        if(stage==='waiting'&&!(await confirm('Ирэлт бүртгэгдээгүй байна. Үйлчилгээг өмнө нь хийсэн бол дууссанаар бүртгэнэ үү.')))return;
         finish.disabled=true;pick.disabled=true;packageSelect.disabled=true;
         try{
           const {data,error}=await sb.rpc('complete_cryo_visit',{p_ids:confirmed.map(x=>x.id),p_actor:employee?.id||null,p_provider:Number(pick.value),...(unresolved.length?{p_contract:Number(packageSelect.value)}:{}),...(overrides.open ? {p_providers:Object.fromEntries([...providersBySlot].filter(([,select])=>select.value).map(([id,select])=>[id,Number(select.value)]))} : {})});
@@ -1501,7 +1656,7 @@ function renderTodayDesk({listOnly=false}={}) {
           const id=Number(contract.value);
           if(!Number.isSafeInteger(id)||id<=0){packagesStatus.textContent='Багцын дугаар оруулна уу.';return;}
           if(!cancel&&proof.value.trim().length<3){packagesStatus.textContent='Зөвшөөрлийн баримтаа оруулна уу.';return;}
-          if(cancel&&!confirm('Энэ ирэлтийн зөвшөөрлийг цуцлах уу?'))return;
+          if(cancel&&!(await confirm('Энэ ирэлтийн зөвшөөрлийг цуцлах уу?')))return;
           allow.disabled=true;revoke.disabled=true;
           try{
             const {error}=await sb.rpc('cryo_guest_package_visit',{p_ids:unresolved.map(x=>x.id),p_contract:id,p_consent_ref:cancel?null:proof.value.trim(),p_revoke:cancel});
@@ -1529,21 +1684,31 @@ function renderBookings() {
   body.innerHTML = "";
   syncBookingDeviceFilter();
   renderBookingSchedule();
+  renderFreshBookings();
+  wireBookingListControls();
+  const today = bookingDateToday(), oldest = isAdminUser() ? '' : staffBookingDays()[0];
   const rows = cache.bookings
     .filter((b) => bkFilter === "all" || b.status === bkFilter)
     .filter(b => !bkFrom || b.booked_date >= bkFrom)
     .filter(b => !bkTo || b.booked_date <= bkTo)
-    .filter(b => isAdminUser() || staffBookingDays().includes(b.booked_date))
+    // a typed date range wins over the «Өнөөдөр ба цаашид» scope
+    .filter(b => (bkFrom || bkTo) || bkScope === 'all' || (bkScope === 'today' ? b.booked_date === today : (b.booked_date || today) >= today))
+    .filter(b => !oldest || (b.booked_date || today) >= oldest)
+    .filter(b => bkSource === 'all' || (bkSource === 'org' ? !!b.organization : bookingSource(b) === bkSource))
     .filter((b) => bkDevice === "all" || String(bookingCalendar(b)) === bkDevice)
     .sort((a, b) => String(a.starts_at || '').localeCompare(String(b.starts_at || '')));
 
   if (!rows.length) {
-    body.innerHTML = '<tr><td colspan="9"><div class="empty">Захиалга алга байна.</div></td></tr>';
+    body.innerHTML = '<tr><td colspan="10"><div class="empty">Захиалга алга байна.</div></td></tr>';
     return;
   }
 
   const visibleIds=new Set(rows.map(b=>b.id));
-  const groups=bookingGroups(cache.bookings).filter(group=>group.some(b=>visibleIds.has(b.id)));
+  const newest=group=>group.reduce((m,b)=>String(b.created_at||'')>m?String(b.created_at||''):m,'');
+  const earliest=group=>group.reduce((m,b)=>!m||String(b.starts_at||'')<m?String(b.starts_at||''):m,'');
+  const groups=bookingGroups(cache.bookings).filter(group=>group.some(b=>visibleIds.has(b.id)))
+    .sort((a,b)=>bkOrder==='created'?newest(b).localeCompare(newest(a)):earliest(a).localeCompare(earliest(b)));
+  const freshIds=new Set(freshGroups(cache.bookings,{today}).filter(g=>isBrandNew(g)||g.waiting).flatMap(g=>g.rows.map(r=>r.id)));
   const groupRows=new Map();
   for(const group of groups){
     const live=group.filter(b=>b.status!=='cancelled');
@@ -1574,8 +1739,10 @@ function renderBookings() {
     pay.onchange=()=>{if(pay.value==='internal')recordInternalBooking(anchor,pay,unpaid);else if(pay.value==='paid'||pay.value==='gift')openBookingPayment(anchor,unpaid,pay.value==='gift'?'gift':'cash');pay.value='pending';};
     payCell.append(pay);summary.append(payCell);
     summary.appendChild(cell(unpaid.length>1?`${unpaid.length} цагийг нэг дор төлнө`:'Дэлгэрэнгүйгээс сонгоно'));
+    summary.appendChild(registrarCell(group.reduce((m,b)=>String(b.created_at||'')>String(m.created_at||'')?b:m,group[0])));
+    if(group.some(b=>freshIds.has(b.id)))summary.classList.add('booking-new');
     summary.appendChild(cell(unpaid.length&&unpaid.length<live.length?'Хэсэгчлэн төлөгдсөн · үлдсэн цагуудыг нэгтгэн төлнө':''));
-    const expanded=document.createElement('tr'),expandedCell=document.createElement('td');expandedCell.colSpan=9;expanded.hidden=true;expandedCell.append(details);expanded.append(expandedCell);heading.onclick=()=>{expanded.hidden=!expanded.hidden;heading.setAttribute('aria-expanded',String(!expanded.hidden));heading.textContent=`${usage.label||group.length+' үйлчилгээ'} · ${expanded.hidden?'Дэлгэрэнгүй ▾':'Хураах ▴'}`;};body.append(summary,expanded);for(const booking of group)groupRows.set(booking.id,nested);
+    const expanded=document.createElement('tr'),expandedCell=document.createElement('td');expandedCell.colSpan=10;expanded.hidden=true;expandedCell.append(details);expanded.append(expandedCell);heading.onclick=()=>{expanded.hidden=!expanded.hidden;heading.setAttribute('aria-expanded',String(!expanded.hidden));heading.textContent=`${usage.label||group.length+' үйлчилгээ'} · ${expanded.hidden?'Дэлгэрэнгүй ▾':'Хураах ▴'}`;};body.append(summary,expanded);for(const booking of group)groupRows.set(booking.id,nested);
   }
   groups.flat().forEach((b) => {
     const tr = document.createElement("tr");
@@ -1596,7 +1763,7 @@ function renderBookings() {
     tr.appendChild(cell(b.package || service?.name || b.service || "—"));
     const duration = b.duration_minutes ? ` · ${b.duration_minutes} мин` : "";
     tr.appendChild(cell(`${fmtDate(b.booked_date)} · ${b.booked_time || "—"}${duration}`, "t-mono"));
-    tr.appendChild(cell(money(b.amount), "t-mono"));
+    tr.appendChild(cell(money(b.amount) + (Number(b.deposit) > 0 ? ` · урьдчилгаа ${money(b.deposit)} ${b.bank || ''}` : ''), "t-mono"));
 
     const st = document.createElement("td");
     const sel = document.createElement("select");
@@ -1657,7 +1824,8 @@ function renderBookings() {
     providerCell.appendChild(provider);
     if (b.performed_at) { const hint=document.createElement('small'); hint.textContent='Үйлчилгээ үзүүлсэн'; providerCell.appendChild(hint); }
     tr.appendChild(providerCell);
-    const noteCell = cell(b.note || b.notes || "—", "record-note");
+    tr.appendChild(registrarCell(b));
+    const noteCell = cell(noteText(b) || "—", "record-note");
     {
       const edit = document.createElement('button');
       edit.type = 'button'; edit.className = 'btn-sm ghost'; edit.textContent = 'Засах';
@@ -1673,6 +1841,101 @@ function renderBookings() {
 
     groupRows.get(b.id).appendChild(tr);
   });
+}
+
+function orgBadge(b) {
+  const tag = document.createElement('span'); tag.className = 'src-badge src-org';
+  tag.textContent = `Байгууллага · ${Number(b.headcount) || 1} хүн`; tag.title = b.organization || '';
+  return tag;
+}
+
+/* «Бүртгэсэн» column: website or staff, who typed it in, and when. */
+function registrarCell(b) {
+  const td = document.createElement('td'); td.className = 'registrar';
+  const source = bookingSource(b), badge = document.createElement('span');
+  badge.className = `src-badge src-${source}`; badge.textContent = SOURCE_LABEL[source] || source;
+  const who = registrarName(b, cache.staff);
+  td.append(badge);
+  if (b.organization) td.append(' ', orgBadge(b));
+  if (who) td.append(' ', who);
+  if (b.created_at) { const when = document.createElement('small'); when.textContent = ubStamp(b.created_at); when.title = ago(b.created_at); td.append(when); }
+  return td;
+}
+
+function wireBookingListControls() {
+  [['bkScope', v => { bkScope = v; }], ['bkOrder', v => { bkOrder = v; }], ['bkSource', v => { bkSource = v; }]].forEach(([id, set]) => {
+    const el = $(id);
+    if (!el || el.dataset.wired) return;
+    el.dataset.wired = '1';
+    el.addEventListener('change', () => { set(el.value); renderBookings(); });
+  });
+}
+
+/* Top strip: what was booked in the last 24 hours (newest first) and website
+   bookings still waiting for the desk, so nothing new hides in the long list. */
+function renderFreshBookings() {
+  const host = $("bkFreshList"), panel = $("bkFresh");
+  if (!host || !panel) return;
+  const today = bookingDateToday(), now = Date.now();
+  const groups = bookingsLoadState === 'ready' ? freshGroups(cache.bookings, { now, today }).slice(0, 12) : [];
+  panel.hidden = !groups.length;
+  host.replaceChildren();
+  const web = groups.filter(g => g.source === 'web').length;
+  $("bkFreshSub").textContent = `${groups.length} захиалга · вэбээр ${web}, ажилтнаар ${groups.length - web}. Шинэ нь хамгийн дээр.`;
+  for (const g of groups) {
+    const first = g.rows[0], card = document.createElement('article');
+    card.className = 'fresh-card' + (isBrandNew(g, now) ? ' brand-new' : '') + (g.waiting ? ' waiting' : '');
+    const top = document.createElement('div'); top.className = 'fresh-top';
+    const badge = document.createElement('span'); badge.className = `src-badge src-${g.source}`; badge.textContent = SOURCE_LABEL[g.source] || g.source;
+    top.append(badge);
+    if (first.organization) top.append(orgBadge(first));
+    if (isBrandNew(g, now)) { const n = document.createElement('span'); n.className = 'new-badge'; n.textContent = 'ШИНЭ'; top.append(n); }
+    const dep = depositState(first);
+    if (dep === 'conflict') { const d = document.createElement('span'); d.className = 'vip-badge'; d.textContent = `QPAY ${money(first.deposit)} ТӨЛСӨН · ЦАГ ДАВХЦСАН · ХОЛБОГДОХ`; top.append(d); }
+    else if (dep === 'paid') { const d = document.createElement('span'); d.className = 'src-badge src-staff'; d.textContent = `УРЬДЧИЛГАА ${money(first.deposit)} · ${first.bank || ''}`; top.append(d); }
+    else if (dep === 'awaiting') { const d = document.createElement('span'); d.className = 'src-badge'; d.textContent = 'QPAY ТӨЛБӨР ХҮЛЭЭГДЭЖ БАЙНА'; top.append(d); }
+    else if (g.waiting) { const w = document.createElement('span'); w.className = 'vip-badge'; w.textContent = 'БАТАЛГААЖУУЛАХ'; top.append(w); }
+    const when = document.createElement('span'); when.className = 'fresh-when'; when.textContent = ago(g.createdAt, now); when.title = ubStamp(g.createdAt);
+    top.append(when);
+    const name = document.createElement('div'); name.className = 't-strong';
+    name.textContent = `${first.organization ? first.organization + ' · ' : ''}${first.customer_name || '—'}${first.phone ? ' · ' + first.phone : ''}`;
+    const what = document.createElement('div');
+    const svc = b => cache.services.find(s => Number(s.id) === Number(b.service_id))?.name || b.service || '';
+    what.textContent = g.rows.map(b => `${b.booked_date === today ? 'Өнөөдөр' : fmtDate(b.booked_date)} ${b.booked_time || ''} ${svc(b)}`.trim()).join(' · ');
+    const meta = document.createElement('div'); meta.className = 'fresh-meta';
+    const who = registrarName(first, cache.staff);
+    meta.textContent = `${g.source === 'web' ? 'Үйлчлүүлэгч өөрөө вэбээр' : 'Бүртгэсэн: ' + (who || 'ажилтан')} · ${ubStamp(g.createdAt)}`;
+    const actions = document.createElement('div'); actions.className = 'fresh-actions';
+    const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'btn-sm ghost'; edit.textContent = 'Засах';
+    edit.onclick = () => openBookingEdit(first);
+    if (staffCanChange(first.booked_date)) actions.append(edit);
+    if (g.waiting && dep !== 'awaiting' && dep !== 'conflict') {
+      const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'btn-sm primary'; ok.textContent = 'Баталгаажуулах';
+      ok.onclick = () => confirmWebBookings(g.rows.filter(b => b.status === 'pending'), ok);
+      actions.append(ok);
+    }
+    card.append(top, name, what, meta, actions);
+    host.append(card);
+  }
+}
+
+async function confirmWebBookings(rows, button) {
+  const employee = bookingEmployee();
+  if (!isAdminUser() && !employee) return alert('Бүртгэх ажилтны нэрээ сонгоно уу.');
+  button.disabled = true;
+  try {
+    for (const b of rows) {
+      const { data, error } = await sb.rpc('set_booking_status', { p_booking_id: b.id, p_status: 'confirmed', p_staff_id: employee?.id || null });
+      if (error) throw error;
+      Object.assign(b, data.booking);
+      if (data.sale) window.dispatchEvent(new CustomEvent('cryo:sale-saved', { detail: data.sale }));
+    }
+  } catch (error) {
+    alert('Баталгаажуулж чадсангүй: ' + error.message);
+  } finally {
+    button.disabled = false;
+    renderBookings(); renderOverview();
+  }
 }
 
 // Services nested under a parent (e.g. beauty treatments) share the parent's calendar.
@@ -1698,13 +1961,13 @@ function syncBookingDeviceFilter() {
   }
 }
 
-// Staff work with yesterday, today and tomorrow only.
+// Staff see from yesterday on, and book or edit from today on.
 function staffBookingDays() {
   const day = offset => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ulaanbaatar', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date(Date.now() + offset * 86400000));
   return [day(-1), day(0), day(1)];
 }
 
-const staffCanChange = day => isAdminUser() || staffBookingDays().slice(1).includes(day);
+const staffCanChange = day => isAdminUser() || (!!day && day >= bookingDateToday());
 
 function bookingDateToday() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ulaanbaatar', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date());
@@ -1730,7 +1993,7 @@ function renderBookingSchedule() {
       $("bkFromDate").value='';
       $("bkToDate").value='';
       bkFrom = ''; bkTo = '';
-      bkFilter='all'; bkDevice='all';
+      bkFilter='all'; bkDevice='all'; bkScope=isAdminUser()?'all':'upcoming'; if($("bkScope"))$("bkScope").value=bkScope;
       $("bkFilters").querySelectorAll('[data-status]').forEach(button => button.classList.toggle('on', button.dataset.status==='all'));
       renderBookings();
     });
@@ -1745,12 +2008,12 @@ function renderBookingSchedule() {
     $("bkToDate").value='';
     bkFrom = ''; bkTo = '';
   }
-  $("bkAllDates").hidden=!isAdminUser();
+  $("bkAllDates").hidden=false;
   const staffDays = isAdminUser() ? null : staffBookingDays();
   // Staff view yesterday–tomorrow, but book and edit only today and tomorrow.
-  date.min = staffDays ? staffDays[1] : ''; date.max = staffDays ? staffDays[2] : '';
-  ['bkFromDate','bkToDate'].forEach(id => { $(id).min = staffDays ? staffDays[0] : ''; $(id).max = date.max; });
-  if (staffDays && !staffDays.slice(1).includes(date.value)) date.value = staffDays[1];
+  date.min = staffDays ? staffDays[1] : ''; date.max = '';
+  ['bkFromDate','bkToDate'].forEach(id => { $(id).min = staffDays ? staffDays[0] : ''; $(id).max = ''; });
+  if (staffDays && date.value < staffDays[1]) date.value = staffDays[1];
   tabs.replaceChildren();
   const devices = listedServices().filter(service => service.active && !service.parent_id);
   [{id:'all', name:'Бүх захиалга'}, ...devices].forEach(service => {
@@ -1904,14 +2167,15 @@ async function saveStaffBooking() {
   if (individual && normalized.length !== 8) return alert('Үйлчлүүлэгчийн утсыг 8 оронтой оруулна уу. Утасгүй бол «Утасгүй шууд ирсэн хүн»-ийг сонгоно уу.');
   if (individual && name.length > 160) return alert('Үйлчлүүлэгчийн нэр 160 тэмдэгтээс уртгүй байна.');
   const employee = bookingEmployee()||(contactless&&isAdminUser()?cache.staff.find(x=>x.active&&Number(x.id)===Number($("todayIntakeActor")?.value)):null);
-  if ((isSharedStaffAccount()||contactless) && !employee) return alert('Бүртгэх ажилтны нэрээ сонгоно уу.');
+  // Only the shared desk login needs a name: everyone else is known from their own sign-in.
+  if (isSharedStaffAccount() && !employee) return alert('Бүртгэх ажилтны нэрээ сонгоно уу.');
   if (contactless && slots.some(x=>x.startsAt.slice(0,10)!==bookingDateToday())) return alert('Утасгүй шууд ирэлтийг зөвхөн өнөөдөр бүртгэнэ.');
   // Selections survive device/day changes, so confirm every time before booking several slots.
   if (slots.length > 1) {
     const list = [...slots].sort((a,b)=>a.startsAt.localeCompare(b.startsAt)).map(slot => `• ${slot.startsAt.slice(0,10)} ${slot.startsAt.slice(11,16)} · ${cache.services.find(s => s.id === slot.serviceId)?.name || ''}`).join('\n');
-    if (!confirm(`${name}-д дараах ${slots.length} цагийг бүртгэх үү?\n\n${list}\n\nБуруу цаг байвал «Cancel» дараад × дээр дарж хасна уу.`)) return;
+    if (!(await confirm(`${name}-д дараах ${slots.length} цагийг бүртгэх үү?\n\n${list}\n\nБуруу цаг байвал «Цуцлах» дараад × дээр дарж хасна уу.`))) return;
   }
-  if (slots.some(slot => !staffCanChange(slot.startsAt.slice(0,10)))) return alert('Ажилтан зөвхөн өнөөдөр, маргаашийн цагт захиалга бүртгэнэ. Бусад өдрийг сонголтоос хасна уу.');
+  if (slots.some(slot => !staffCanChange(slot.startsAt.slice(0,10)))) return alert('Ажилтан өнгөрсөн өдөрт захиалга бүртгэхгүй. Тэр өдрийг сонголтоос хасна уу.');
   button.disabled = true;
 
   try {
@@ -2128,7 +2392,7 @@ function renderServices() {
       remove.style.marginLeft = "7px";
       remove.textContent = "Устгах";
       remove.addEventListener("click", async () => {
-        if (!confirm(`«${s.name}» үйлчилгээг устгах уу? Өмнөх захиалга, борлуулалтын түүх хадгалагдана.`)) return;
+        if (!(await confirm(`«${s.name}» үйлчилгээг устгах уу? Өмнөх захиалга, борлуулалтын түүх хадгалагдана.`))) return;
         remove.disabled = true;
         const { error } = await sb.rpc('remove_service', { p_id: s.id });
         if (error) { remove.disabled = false; return alert("Устгаж чадсангүй: " + error.message); }
@@ -2241,7 +2505,7 @@ function renderPackages() {
     remove.style.marginLeft = "7px";
     remove.textContent = "Устгах";
     remove.addEventListener("click", async () => {
-      if (!confirm(`“${p.name}” багцыг сайтаас устгах уу? Түүхэн тайлан хадгалагдана.`)) return;
+      if (!(await confirm(`“${p.name}” багцыг сайтаас устгах уу? Түүхэн тайлан хадгалагдана.`))) return;
       remove.disabled = true;
       const { error } = await sb.from("packages")
         .update({ active: false, archived_at: new Date().toISOString(), updated_at: new Date().toISOString() })
@@ -2561,7 +2825,7 @@ async function deleteContract(row) {
   const warning = used
     ? `\n\nЭнэ багцад ${used} ирсэн бүртгэл холбоотой бөгөөд тэдгээр нь хамт устана.`
     : "";
-  if (!confirm(`${row.customer_label} — ${row.package_label} багцыг устгах уу?${warning}`)) return;
+  if (!(await confirm(`${row.customer_label} — ${row.package_label} багцыг устгах уу?${warning}`))) return;
 
   /* the redemptions point at the contract and block its delete, so they go first */
   if (used) {
@@ -2755,7 +3019,7 @@ async function savePayroll() {
 
 async function deletePayroll(row) {
   if (!isAdminUser()) return alert("Зөвхөн админ цалин устгах эрхтэй.");
-  if (!confirm(`${row.staff_name} · ₮${Number(row.amount || 0).toLocaleString("en-US")} мөрийг устгах уу?`))
+  if (!(await confirm(`${row.staff_name} · ₮${Number(row.amount || 0).toLocaleString("en-US")} мөрийг устгах уу?`)))
     return;
   const { error } = await sb.from("payroll").delete().eq("id", row.id);
   if (error) return alert("Устгаж чадсангүй: " + error.message);
@@ -2838,7 +3102,7 @@ function renderUsers() {
       });
       sel.addEventListener("change", async () => {
         const next = sel.value;
-        if (next === "owner" && !confirm(`${u.email} хаягт БҮРЭН эрх өгөх үү?`)) {
+        if (next === "owner" && !(await confirm(`${u.email} хаягт БҮРЭН эрх өгөх үү?`))) {
           sel.value = u.role;
           return;
         }
@@ -3098,6 +3362,7 @@ async function loadTodayMoneyReport(){
 
 function renderReports() {
   if (!$("repRange")) return;
+  if (typeof dispatchEvent === "function" && typeof Event === "function") dispatchEvent(new Event("cryo:sales-changed"));
   renderTodaySales();
   if(document.querySelector('[data-panel="reports"].on'))void loadTodayMoneyReport();
   fillYearSelect($("repYear"));
@@ -3394,7 +3659,7 @@ function pendingDeletionFor(saleId) {
 
 async function requestSaleDeletion(row) {
   if (pendingDeletionFor(row.id)) return alert("Энэ борлуулалтын хүсэлт админы шийдвэрийг хүлээж байна.");
-  const reason = prompt("Устгах шалтгаанаа бичнэ үү (заавал биш):", "");
+  const reason = (await prompt("Устгах шалтгаанаа бичнэ үү (заавал биш):", ""));
   if (reason === null) return;
 
   const { data, error } = await sb
@@ -3412,7 +3677,7 @@ async function requestSaleDeletion(row) {
 
 async function archiveSale(row) {
   if (!isAdminUser()) return;
-  if (!confirm(`${row.customer_name || "Энэ"} борлуулалтыг устгах уу? Тайлангаас архивлагдана.`)) return;
+  if (!(await confirm(`${row.customer_name || "Энэ"} борлуулалтыг устгах уу? Тайлангаас архивлагдана.`))) return;
   const { error } = await sb.from("sales").update({ archived_at: new Date().toISOString() }).eq("id", row.id);
   if (error) return alert("Устгаж чадсангүй: " + error.message);
   cache.sales = cache.sales.filter((sale) => Number(sale.id) !== Number(row.id));
@@ -3424,7 +3689,7 @@ async function reviewSaleDeletion(request, status) {
   if (!isAdminUser()) return;
   const sale = cache.sales.find((row) => Number(row.id) === Number(request.sale_id));
   const verb = status === "approved" ? "зөвшөөрч борлуулалтыг устгах" : "татгалзах";
-  if (!confirm(`${sale?.customer_name || "Энэ борлуулалтын"} хүсэлтийг ${verb} уу?`)) return;
+  if (!(await confirm(`${sale?.customer_name || "Энэ борлуулалтын"} хүсэлтийг ${verb} уу?`))) return;
 
   const { data, error } = await sb
     .from("sale_deletion_requests")
@@ -3605,7 +3870,7 @@ async function recordInternalBooking(booking, control, rows = null) {
   const group=rows?.length?rows:paymentGroup(booking), usage=bookingUsage(group,cache.services);
   if(!group.length)return alert('Төлөх захиалга үлдээгүй байна.');
   if(!usage.total)return alert('Төхөөрөмжийн үндсэн үнийг тохируулна уу.');
-  if(!confirm(`${booking.customer_name} · ${usage.label} · ${money(usage.total)}\n\nДотоод ажилтны хэрэглээ гэж бүртгэх үү? Үйлчилгээний үнийн дүн дотоод борлуулалтад орно (орлогод нэмэгдэхгүй).`))return;
+  if(!(await confirm(`${booking.customer_name} · ${usage.label} · ${money(usage.total)}\n\nДотоод ажилтны хэрэглээ гэж бүртгэх үү? Үйлчилгээний үнийн дүн дотоод борлуулалтад орно (орлогод нэмэгдэхгүй).`)))return;
   control.disabled=true;
   try{
     const sale={customer_name:booking.customer_name,staff_id:employee?.id||null,internal_amount:usage.total,is_internal:true,note:'Дотоод ажилтан'};
@@ -3723,7 +3988,8 @@ async function openBookingPayment(booking, rows = null, method = 'cash') {
   paymentBooking=booking;
   paymentRows=group;
   $("bookingPaymentHost").appendChild($("ledForm"));
-  $("ledFormTitle").textContent=`Төлбөр бүртгэх · ${booking.customer_name} · ${group.length} цаг`;
+  const deposit=group.reduce((sum,b)=>sum+Number(b.deposit||0),0);
+  $("ledFormTitle").textContent=`Төлбөр бүртгэх · ${booking.customer_name} · ${group.length} цаг`+(deposit?` · ${group.find(b=>b.bank)?.bank||''} урьдчилгаа ${money(deposit)} төлсөн, үлдсэнийг л авна`:'');
   let packageButton=$('bookingPackageCheckout');
   if(!packageButton){packageButton=document.createElement('button');packageButton.id='bookingPackageCheckout';packageButton.className='btn-sm primary';packageButton.type='button';$('ledFormTitle').after(packageButton);}
   packageButton.hidden=false;packageButton.textContent='Багц сонгох / авсан багцаа ашиглах';
@@ -3749,11 +4015,11 @@ async function openBookingPayment(booking, rows = null, method = 'cash') {
 
 /* ── admin: correct an existing appointment (customer, device, time) ── */
 async function deleteBooking(booking, button) {
-  if (!staffCanChange(booking.booked_date)) return alert('Ажилтан зөвхөн өнөөдөр, маргаашийн захиалгыг устгана.');
+  if (!staffCanChange(booking.booked_date)) return alert('Ажилтан өнгөрсөн өдрийн захиалгыг устгахгүй.');
   const paid = booking.payment_status === 'paid';
   if (paid && !isAdminUser()) return alert('Төлбөр бүртгэгдсэн захиалгыг зөвхөн админ устгана.');
   const what = `${booking.customer_name} · ${booking.service || ''} · ${booking.booked_date || ''} ${booking.booked_time || ''}`;
-  if (!confirm(`${what}\n\nЭнэ захиалгыг бүрмөсөн устгах уу?${paid ? '\n\nТөлбөр нь бүртгэгдсэн: борлуулалтын бичлэг архивлагдаж, тайлангаас хасагдана.' : ''}`)) return;
+  if (!(await confirm(`${what}\n\nЭнэ захиалгыг бүрмөсөн устгах уу?${paid ? '\n\nТөлбөр нь бүртгэгдсэн: борлуулалтын бичлэг архивлагдаж, тайлангаас хасагдана.' : ''}`))) return;
   button.disabled = true;
   try {
     const { data, error } = await sb.rpc('delete_booking', { p_booking_id: booking.id });
@@ -3765,7 +4031,7 @@ async function deleteBooking(booking, button) {
 }
 
 function openBookingEdit(booking) {
-  if (!staffCanChange(booking.booked_date)) return alert('Ажилтан зөвхөн өнөөдөр, маргаашийн захиалгыг засна.');
+  if (!staffCanChange(booking.booked_date)) return alert('Ажилтан өнгөрсөн өдрийн захиалгыг засахгүй.');
   let panel = $("bkEditForm");
   if (!panel) {
     panel = document.createElement('div');
@@ -3798,7 +4064,7 @@ function openBookingEdit(booking) {
     .sort((a, b) => calendarOf(a) - calendarOf(b) || Number(!!a.parent_id) - Number(!!b.parent_id) || Number(a.sort) - Number(b.sort))
     .forEach(s => svc.add(new Option((s.parent_id ? '— ' : '') + s.name, String(s.id))));
   svc.value = String(booking.service_id || '');
-  { const days = isAdminUser() ? null : staffBookingDays(); $("bkEditDate").min = days ? days[1] : ''; $("bkEditDate").max = days ? days[2] : ''; }
+  $("bkEditDate").min = isAdminUser() ? '' : bookingDateToday(); $("bkEditDate").max = '';
   const paid = booking.payment_status === 'paid';
   ['bkEditService','bkEditDate','bkEditTime'].forEach(id => { $(id).disabled = paid; });
   $("bkEditSave").onclick = async () => {
@@ -3809,7 +4075,7 @@ function openBookingEdit(booking) {
     const patch = { customer_name: name, phone, note: $("bkEditNote").value.trim() || null };
     if (!paid) {
       if (!$("bkEditDate").value || !$("bkEditTime").value) return alert('Өдөр, цагаа оруулна уу.');
-      if (!staffCanChange($("bkEditDate").value)) return alert('Ажилтан зөвхөн өнөөдөр, маргаашийн цаг руу засна.');
+      if (!staffCanChange($("bkEditDate").value)) return alert('Ажилтан өнгөрсөн өдөр рүү шилжүүлэхгүй.');
       patch.service_id = Number(svc.value);
       patch.starts_at = `${$("bkEditDate").value}T${$("bkEditTime").value.slice(0,5)}:00+08:00`;
     }
@@ -3834,7 +4100,7 @@ async function ensureCustomer(name, rawPhone) {
   const fullName = String(name || '').trim().replace(/\s+/g, ' ');
   const phone = normalizePhone(rawPhone);
   if (!fullName) throw new Error('Үйлчлүүлэгчийн нэр оруулна уу.');
-  if (phone.length !== 8) throw new Error('Утасны дугаарыг 8 оронтой оруулна уу.');
+  if (phone.length !== 8) throw new Error('Утасны дугаарыг 8 оронтой оруулна уу.' + (phone.length ? ` Одоо ${phone.length} оронтой байна.` : ''));
   const known = cache.customers.find(c => normalizePhone(c.phone) === phone);
   if (known) return known;
   const { data, error } = await sb.from('customers').insert({ full_name: fullName, phone, source: 'manual' }).select('*').single();
@@ -3925,7 +4191,7 @@ function renderStaff() {
 }
 
 async function removeStaff(row) {
-  if (!confirm(`${row.name} ажилтны эрхийг цуцалж, идэвхтэй жагсаалтаас хасах уу? Өмнөх борлуулалт, ирцийн тайлан хадгалагдана.`)) return;
+  if (!(await confirm(`${row.name} ажилтны эрхийг цуцалж, идэвхтэй жагсаалтаас хасах уу? Өмнөх борлуулалт, ирцийн тайлан хадгалагдана.`))) return;
   const { data, error } = await sb.from("staff").update({ active: false, email: null, user_id: null }).eq("id", row.id).select().maybeSingle();
   if (error) return alert("Ажилтныг хасаж чадсангүй: " + error.message);
   Object.assign(row, data || { active: false, email: null, user_id: null });
@@ -4437,7 +4703,7 @@ async function saveAttendance() {
 
 async function deleteAttendance(row) {
   if (!isAdminUser()) return alert("Зөвхөн админ ирц устгах эрхтэй.");
-  if (!confirm(`${row.work_date} өдрийн ${row.staff_name} ажилтны ирцийг устгах уу? Энэ үйлдлийг буцаах боломжгүй.`)) return;
+  if (!(await confirm(`${row.work_date} өдрийн ${row.staff_name} ажилтны ирцийг устгах уу? Энэ үйлдлийг буцаах боломжгүй.`))) return;
   const { error } = await sb.from(row.__table).delete().eq("id", row.id);
   if (error) return alert("Ирц устгаж чадсангүй: " + error.message);
   if (row.__table === "staff_workdays") cache.workdays = cache.workdays.filter((item) => Number(item.id) !== Number(row.id));
@@ -5231,7 +5497,7 @@ async function runImport() {
   const btn = $("impRun");
   const { rows } = buildImportRows();
   if (!rows.length) return;
-  if (!confirm(rows.length + " мөр нэмэх үү?")) return;
+  if (!(await confirm(rows.length + " мөр нэмэх үү?"))) return;
 
   btn.disabled = true;
   const clean = rows.map((r) => {
@@ -5417,7 +5683,7 @@ function asstBookingLine(row) {
   return `${asstDay(row)} ${row.booked_time || String(row.starts_at || "").slice(11, 16)} · ${asstServiceOf(row)?.name || row.service || "—"} · ${row.customer_name || "—"}`;
 }
 
-function asstHandle(text) {
+function asstHandle(text, { fromAi = false } = {}) {
   const line = String(text || "").trim();
   if (!line) return;
   if (!me) return asstBad("Эхлээд нэвтэрнэ үү.");
@@ -5428,6 +5694,10 @@ function asstHandle(text) {
     asstLast = null;
     return void asstSay("За, болилоо.");
   }
+
+  /* «ai …» sends the line straight to the AI, past the rules */
+  const forced = !fromAi && line.match(/^(?:ai|аи|✦)[\s:,]+(.+)$/i);
+  if (forced && aiAvailable()) { asstDraft = null; asstPending = null; return void asstAskAi(forced[1]); }
 
   const parsed = parseCommand(line, asstCtx());
 
@@ -5482,9 +5752,47 @@ function asstHandle(text) {
     gift: asstGift, package: asstPackage, team: asstTeam, open: asstOpenPage, help: () => asstHelp(),
   };
   const handler = handlers[parsed.intent];
-  if (!handler) return void asstHelp("Ойлгосонгүй. Ингэж бичээд үзээрэй:");
-  try { Promise.resolve(handler(parsed, line)).catch((error) => asstBad("Алдаа гарлаа: " + (error?.message || error))); }
-  catch (error) { asstBad("Алдаа гарлаа: " + (error?.message || error)); }
+  /* The rules took a whole sentence for a name, and nobody has that name:
+     «сайн уу нэг юм асуух гэсэн юм», «нөгөө Батыг үдээс хойш … оруулчих». */
+  const unknownName = !parsed.phone && !parsed.customers.length && parsed.name.split(/\s+/).filter(Boolean).length;
+  const guessed = (parsed.intent === "find" && !parsed.explicit && line.split(/\s+/).length >= 3 && unknownName > 0) || unknownName >= 3;
+  /* without the AI, a line is handled exactly as before */
+  const byRules = () => {
+    if (!handler) return void asstHelp("Ойлгосонгүй. Ингэж бичээд үзээрэй:");
+    try { Promise.resolve(handler(parsed, line)).catch((error) => asstBad("Алдаа гарлаа: " + (error?.message || error))); }
+    catch (error) { asstBad("Алдаа гарлаа: " + (error?.message || error)); }
+  };
+  if ((!handler || guessed) && !fromAi && aiAvailable()) return void asstAskAi(line, byRules);
+  byRules();
+}
+
+/* ── AI fallback: a line the rules could not read is rewritten into the
+   assistant's own commands, which then run (and confirm) as if typed ── */
+let asstAiBusy = false;
+async function asstAskAi(line, byRules = () => asstHelp("Ойлгосонгүй. Ингэж бичээд үзээрэй:")) {
+  if (asstAiBusy) return asstBad("Өмнөх мессежийг боловсруулж байна. Түр хүлээнэ үү.");
+  asstAiBusy = true;
+  const thinking = asstSay("✦ Ойлгохыг оролдож байна…", { tone: "muted" });
+  const ctx = asstCtx();
+  let answer;
+  try {
+    answer = await askAi(sb, aiPayload(line, {
+      examples: HELP_GROUPS.flatMap(([, lines]) => lines),
+      services: ctx.services, staff: ctx.staff, today: ctx.today,
+    }));
+  } finally {
+    asstAiBusy = false;
+    thinking.remove();
+  }
+  if (answer.error === "off") return void byRules();
+  if (answer.error) return asstBad(answer.error, [asstType("Дахин оролдох", line)]);
+  const [first, ...rest] = answer.commands;
+  if (!first) return void asstSay(answer.reply || "Ойлгосонгүй. Арай дэлгэрэнгүй бичнэ үү.", { actions: [asstType("Юу хийж чадах вэ?", "?")] });
+  /* one request at a time: the others are listed for the employee to send
+     next, so a confirmation is never pushed aside by the following command */
+  const later = rest.length ? `\nДараа нь тус тусад нь бичээрэй: ${rest.map((command) => `«${command}»`).join(", ")}` : "";
+  asstSay(`✦ Ингэж ойлголоо: «${first}»` + (answer.reply ? `\n${answer.reply}` : "") + later, { tone: "muted" });
+  asstHandle(first, { fromAi: true });
 }
 
 /* ── booking: ask for whatever is missing, check the slot, then confirm ── */
@@ -5621,7 +5929,7 @@ function asstSlot(service, day, time, except = null) {
 /* the same insert the booking form makes, for one slot */
 async function asstSaveBooking({ name, phone, service, day, time, kind }) {
   asstDraft = null;
-  if (!staffCanChange(day)) return asstBad("Ажилтан зөвхөн өнөөдөр, маргаашийн цагт захиалга бүртгэнэ.");
+  if (!staffCanChange(day)) return asstBad("Ажилтан өнгөрсөн өдөрт захиалга бүртгэхгүй.");
   const who = asstEmployee();
   if (!who.ok) return;
   const normalized = normalizePhone(phone);
@@ -5729,7 +6037,7 @@ function asstStatus(parsed, line, status) {
 function asstDelete(parsed, line) {
   const rows = asstNarrow(asstRowsOf(parsed), { day: parsed.date, time: parsed.time, service: parsed.service });
   asstPick(parsed, line, rows, "Аль захиалгыг устгах вэ?", (booking) => {
-    if (!staffCanChange(asstDay(booking))) return asstBad("Ажилтан зөвхөн өнөөдөр, маргаашийн захиалгыг устгана.");
+    if (!staffCanChange(asstDay(booking))) return asstBad("Ажилтан өнгөрсөн өдрийн захиалгыг устгахгүй.");
     const paid = booking.payment_status === "paid";
     if (paid && !isAdminUser()) return asstBad("Төлбөр бүртгэгдсэн захиалгыг зөвхөн админ устгана.");
     asstConfirm("Энэ захиалгыг бүрмөсөн устгах уу? Буцаах боломжгүй." + (paid ? "\nТөлбөр нь бүртгэгдсэн: борлуулалтын бичлэг архивлагдаж, тайлангаас хасагдана." : ""), [
@@ -5766,7 +6074,7 @@ function asstMove(parsed, line) {
     const service = toService || current;
     const day = toDay || asstDay(booking);
     if (!service) return asstBad("Энэ захиалгын үйлчилгээ олдсонгүй. Захиалга хуудаснаас засна уу.");
-    if (!staffCanChange(asstDay(booking)) || !staffCanChange(day)) return asstBad("Ажилтан зөвхөн өнөөдөр, маргаашийн захиалгыг, мөн тэр өдрүүд рүү л засна.");
+    if (!staffCanChange(asstDay(booking)) || !staffCanChange(day)) return asstBad("Ажилтан өнгөрсөн өдрийн захиалгыг засахгүй, өнгөрсөн өдөр рүү шилжүүлэхгүй.");
 
     const phone = booking.phone || parsed.phone;
     if (!phone) return asstAsk(line, `${asstBookingLine(booking)}\n\nЭнэ захиалгад утас бүртгэгдээгүй. Захиалга засахад систем утас шаарддаг тул утасны дугаарыг нь бичнэ үү.`);

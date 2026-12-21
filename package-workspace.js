@@ -1,3 +1,4 @@
+import { notify as alert, ask as confirm } from "./admin-dialogs.js";
 import { packageCustomerGroups, packageState } from "./package-customers.js";
 import { customerPicker } from "./customer-picker.js";
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
@@ -336,7 +337,7 @@ const phoneDigits = value => { const d = String(value || '').replace(/\D/g, '');
 async function ensureSaleCustomer() {
   const name = $("pkgSaleSearch").value.trim().replace(/\s+/g, ' '), phone = phoneDigits($("pkgSalePhone").value);
   if (!name) return null;
-  if (phone.length !== 8) throw new Error('Шинэ үйлчлүүлэгчийн утсыг 8 оронтой оруулна уу.');
+  if (phone.length !== 8) throw new Error('Шинэ үйлчлүүлэгчийн утсыг 8 оронтой оруулна уу.' + (phone.length ? ` Одоо ${phone.length} оронтой байна.` : ''));
   const known = customers.find(c => phoneDigits(c.phone) === phone);
   if (known) return known;
   const { data, error } = await sb.from('customers').insert({ full_name: name, phone, source: 'manual' }).select('*').single();
@@ -410,8 +411,8 @@ function renderAccount(contract){
  let request=crypto.randomUUID();
  const act=async(button,action,extra)=>{if(button.disabled)return;button.disabled=true;try{const r=await sb.rpc('package_checkout',{p:{action,request_id:request,contract_id:contract.id,staff_id:currentStaff()?.id||null,...extra}});if(r.error)throw r.error;if(r.data.sale)window.dispatchEvent(new CustomEvent('cryo:sale-saved',{detail:r.data.sale}));request=crypto.randomUUID();await load();alert('Хадгалагдлаа.');}catch(e){alert(e.message);button.disabled=false;}};
  $('pkgPayMore')?.addEventListener('click',e=>act(e.currentTarget,'pay',{amount:Number($('pkgPayAmount').value),payment_method:$('pkgPayMethod').value,sale_date:$('pkgPayDate').value,note:'Багцын үлдэгдэл төлөлт'}));
- $('pkgChange').onclick=e=>{const target=packages.find(p=>String(p.id)===$('pkgChangeTarget').value);if(!target)return alert('Багцаа сонгоно уу.');if(confirm(`${target.name} багц руу солих уу? Шинэ үнэ ${money(target.price)}, өмнөх төлөлт ${money(paid)}, шинэ үлдэгдэл ${money(target.price-paid)}.`))act(e.currentTarget,'change',{package_id:target.id});};
- $('pkgTransfer').onclick=e=>{const target=customers.find(c=>String(c.id)===$('pkgTransferTarget').value);if(!target)return alert('Үйлчлүүлэгч сонгоно уу.');if(confirm(`${contract.customer_label}-ийн багцыг ${target.full_name}-д шилжүүлэх үү? Үлдэгдэл төлбөр мөн шилжинэ.`))act(e.currentTarget,'transfer',{customer_id:target.id,note:$('pkgAccountNote').value.trim()});};
+ $('pkgChange').onclick=async e=>{const button=e.currentTarget;const target=packages.find(p=>String(p.id)===$('pkgChangeTarget').value);if(!target)return alert('Багцаа сонгоно уу.');if((await confirm(`${target.name} багц руу солих уу? Шинэ үнэ ${money(target.price)}, өмнөх төлөлт ${money(paid)}, шинэ үлдэгдэл ${money(target.price-paid)}.`)))act(button,'change',{package_id:target.id});};
+ $('pkgTransfer').onclick=async e=>{const button=e.currentTarget;const target=customers.find(c=>String(c.id)===$('pkgTransferTarget').value);if(!target)return alert('Үйлчлүүлэгч сонгоно уу.');if((await confirm(`${contract.customer_label}-ийн багцыг ${target.full_name}-д шилжүүлэх үү? Үлдэгдэл төлбөр мөн шилжинэ.`)))act(button,'transfer',{customer_id:target.id,note:$('pkgAccountNote').value.trim()});};
  $('pkgOpening')?.addEventListener('click',e=>act(e.currentTarget,'opening',{agreed_price:Number($('pkgOpeningPrice').value),opening_paid:Number($('pkgOpeningPaid').value),note:$('pkgOpeningNote').value.trim()}));
 }
 

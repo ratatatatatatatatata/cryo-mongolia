@@ -260,6 +260,63 @@ QR код авах →	Get QR code →
 Бид тантай удахгүй холбогдох болно.	We will contact you shortly.
 Захиалгын дугаар	Booking reference
 Хаах	Close
+Анх удаа ирэхээс өмнө	Before your first visit
+Юу өмсөж, юу бэлдэх вэ?	What should I wear and bring?
+Кабинд дотуур хувцас, оймс, гутал, бээлийтэй орж, металл зүүлт болон цагаа тайлна. Арьс хуурай байх ёстой бөгөөд нарны тос түрхэхгүй.	You enter the cabin in underwear, socks, shoes and gloves, and take off metal jewellery and your watch. Your skin must be dry, with no sunscreen.
+Хэр хүйтэн, хэр удаан үргэлжлэх вэ?	How cold is it and how long does it last?
+Кабин −160°C хүртэл хүйтэрдэг бөгөөд нэг удаагийн үйлчилгээ 3 минут үргэлжилнэ. Анх удаа бол −120°C-аас эхлэхийг зөвлөдөг.	The cabin goes down to −160°C and one session lasts 3 minutes. On a first visit we recommend starting at −120°C.
+Хэн хэрэглэж болохгүй вэ?	Who should not use it?
+Цусны даралт 180-аас дээш, Рейногийн синдром, криоглобулинеми, жирэмсэн, эсвэл хатаагүй нээлттэй шархтай бол үйлчилгээ авах боломжгүй.	The service is not available with blood pressure above 180, Raynaud’s syndrome, cryoglobulinaemia, pregnancy, or an open wound that has not dried.
+Эрүүл мэндийн мэдээлэл асуух уу?	Will you ask about my health?
+Тийм. Үйлчилгээний өмнө эрүүл мэндийн байдлыг тань лавлаж, зөвшөөрлийн маягтад гарын үсэг зуруулна.	Yes. Before the session we check your health and ask you to sign a consent form.
+Цагаа хэрхэн захиалж, төлөх вэ?	How do I book and pay?
+«Цаг захиалах» дээр дарж үйлчилгээ, цагаа сонгоно. Төлбөрийг ажилтан баталгаажуулдаг тул захиалсны дараа 7570 7080 дугаараар холбогдоно уу.	Press “Book a session” and choose the service and time. Our staff confirm payment, so please call 7570 7080 after booking.
+Цагаа цуцалж эсвэл өөрчилж болох уу?	Can I cancel or change my booking?
+Нэвтэрч ороод «Миний захиалга» хэсгээс цуцална. Өөр цаг руу шилжүүлэх бол 7570 7080 дугаараар холбогдоно уу.	Sign in and cancel it under “My bookings”. To move it to another time, call 7570 7080.
+Залгах	Call
+Цаг захиалах, залгах	Book or call
+Үйлчилгээний төрөл, өдөр, цагаа сонгоно уу. Яг ямар үйлчилгээ авахаа ирсний дараа тохирно.	Choose the type of service, a day and a time. The exact treatment is agreed when you arrive.
+Үйлчилгээний төрөл	Type of service
+Таны мэдээлэл	Your details
+8 оронтой дугаар	8-digit number
+Өдөр, цаг	Date and time
+Урьдчилгаа	Deposit
+Урьдчилгааг QPay-аар төлөхөд цаг шууд баталгаажна. Урьдчилгаа нь үйлчилгээний төлбөрөөс хасагдана.	Your time is confirmed as soon as the deposit is paid by QPay. The deposit is deducted from the service price.
+QPay-аар төлөх →	Pay with QPay →
+QPay-аар төлөх	Pay with QPay
+Банкны аппаараа QR кодыг уншуулах эсвэл доорх банкаа сонгоно уу.	Scan the QR code with your bank app or choose your bank below.
+QPay QR код	QPay QR code
+Цаг таны нэр дээр	The time is held for you for
+хугацаанд хадгалагдана.	minutes.
+Болих	Cancel
+Төлсөн, шалгах	I have paid, check
+Таны цаг амжилттай баталгаажлаа	Your booking is confirmed
+Төлбөр орсон боловч цагийн хугацаа дууссан тул энэ цаг өөр хүнд захиалагдсан байна. Бид тантай удахгүй холбогдож өөр цаг товлоно. Захиалгын дугаар: 	Your payment arrived, but the hold had run out and the time was taken. We will contact you shortly to arrange another time. Booking number: 
+Хэн захиалж байна	Who is booking
+Хувь хүн	Person
+Байгууллага	Organization
+Байгууллагын нэр	Organization name
+Холбогдох хүний нэр	Contact person
+Хүний тоо	Number of people
+Нэмэлт хүсэлт	Anything else
+Заавал биш	Optional
+Урьдчилгаа шаардлагагүй. Бид тантай холбогдож цагийг баталгаажуулан, нэхэмжлэх илгээнэ.	No deposit needed. We will call to confirm the time and send an invoice.
+Захиалга илгээх →	Send booking →
+Байгууллагын захиалга хүлээн авлаа	We have your organization's booking
+Бид тантай удахгүй холбогдож цагийг баталгаажуулна.	We will contact you shortly to confirm the time.
+Хүний тоог 1–500 хооронд оруулна уу	Enter between 1 and 500 people
+хүн	people
+Урьдчилгаа төлөгдлөө. Тохирсон цагтаа ирээрэй.	The deposit is paid. See you at your booked time.
+Тоног төхөөрөмжийн үйлчилгээ	Equipment treatments
+Бариа засал	Massage
+Гоо сайхны үйлчилгээ	Beauty treatments
+Үйлчилгээний төрөл болон өдрөө сонгоно уу.	Choose the type of service and a day.
+Үйлчилгээний төрлөө сонгоно уу	Choose the type of service
+Өдрөө сонгоно уу	Choose a day
+Цагаа сонгоно уу	Choose a time
+Утасны дугаараа 8 оронтойгоор оруулна уу	Enter your 8-digit phone number
+Төлбөр хараахан орж ирээгүй байна. Төлсний дараа хэдэн секунд хүлээнэ үү.	The payment has not arrived yet. Please wait a few seconds after paying.
+Төлбөрийн хугацаа дууссан тул цаг чөлөөлөгдлөө. Дахин захиална уу.	The payment time ran out and the slot was released. Please book again.
 `;
   window.CryoPublicCopy = Object.fromEntries(copy.trim().split('\n').map(line => line.split('\t')));
 })();

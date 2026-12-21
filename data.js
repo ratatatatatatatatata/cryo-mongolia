@@ -25,6 +25,28 @@ window.cryoData = {
       .order("sort", { ascending: true });
   },
 
+  async getWebCategories() {
+    if (!sb) return { data: [] };
+    return sb.from("web_booking_categories").select("key,label,description,service_slug,deposit,sort").eq("active", true).order("sort", { ascending: true });
+  },
+
+  /* website booking + QPay deposit, through the web-booking Edge Function → { data } or { error, status } */
+  async webBooking(body) {
+    if (!sb) return { error: "Захиалгын системтэй холбогдож чадсангүй" };
+    try {
+      const res = await fetch(`${CFG.url}/functions/v1/web-booking`, {
+        method: "POST",
+        headers: { "content-type": "application/json", apikey: CFG.anonKey, authorization: `Bearer ${CFG.anonKey}` },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { error: data.error || "Алдаа гарлаа. Дахин оролдоно уу.", status: res.status };
+      return { data };
+    } catch {
+      return { error: "Интернэт холболтоо шалгаад дахин оролдоно уу." };
+    }
+  },
+
   async getBookingBlocks(serviceId, dateKey) {
     if (!sb) return { data: [] };
     const from = `${dateKey}T00:00:00+08:00`;
