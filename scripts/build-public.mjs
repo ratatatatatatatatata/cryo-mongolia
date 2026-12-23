@@ -8,6 +8,7 @@ const output = path.join(root, "_site");
 
 const publicFiles = [
   "index.html",
+  "assistant.html",
   "skinbolic.html",
   "skinbolic.js",
   "skinbolic-translations.js",
