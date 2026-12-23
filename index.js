@@ -76,11 +76,12 @@ const OPEN_MINUTES = 9 * 60;
 const CLOSE_MINUTES = 21 * 60;
 const WD = ["Ням", "Дав", "Мяг", "Лха", "Пүр", "Баа", "Бям"];
 
-let bk = { dateKey: "", time: "", bank: "", bankName: "", service: null, services: [], blocks: [], selections: [], packageBooking: false };
+let bk = { dateKey: "", time: "", bank: "", bankName: "", service: null, services: [], blocks: [], availabilityState: "idle", selections: [], packageBooking: false };
 let dateOffset = 0;
 const DATE_SHOW = 7;
 let qrInterval = null;
 let availabilityUnsubscribe = null;
+let availabilityRequest = 0;
 
 function dateFromOffset(n) {
   const d = new Date();
@@ -136,11 +137,22 @@ async function pickService(id) {
 }
 
 async function refreshAvailability() {
+  const request = ++availabilityRequest;
+  const current = bk;
+  const service = bk.service;
+  const dateKey = bk.dateKey;
   bk.blocks = [];
-  if (bk.service && bk.dateKey && window.cryoData?.ready) {
-    const res = await window.cryoData.getBookingBlocks(bk.service.id, bk.dateKey);
-    if (!res?.error) bk.blocks = res.data || [];
-  }
+  bk.availabilityState = service && dateKey ? "loading" : "idle";
+  buildTimeGrid();
+  if (!service || !dateKey) return;
+  let res;
+  try {
+    if (window.cryoData?.ready) res = await window.cryoData.getBookingBlocks(service.id, dateKey);
+  } catch (error) { res = { error }; }
+  // Ignore an earlier day/device/modal's response even if it arrives last.
+  if (request !== availabilityRequest || current !== bk || service !== bk.service || dateKey !== bk.dateKey) return;
+  bk.availabilityState = !res?.error && Array.isArray(res?.data) ? "ready" : "error";
+  if (bk.availabilityState === "ready") bk.blocks = res.data;
   buildTimeGrid();
 }
 
@@ -202,6 +214,22 @@ function buildTimeGrid() {
     grid.innerHTML = '<div class="empty" style="grid-column:1/-1;padding:18px">Төхөөрөмж болон огноогоо сонгоно уу.</div>';
     return;
   }
+  if (bk.availabilityState !== "ready") {
+    const notice = document.createElement("div");
+    notice.className = "empty";
+    notice.style.cssText = "grid-column:1/-1;padding:18px";
+    notice.textContent = bk.availabilityState === "loading" ? "ERP-ийн цагийн хуваарийг шалгаж байна…" : "Цагийн хуваарийг шалгаж чадсангүй. Дахин оролдоно уу.";
+    grid.appendChild(notice);
+    if (bk.availabilityState === "error") {
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "btn btn-outline";
+      retry.textContent = "Дахин шалгах";
+      retry.onclick = () => refreshAvailability();
+      grid.appendChild(retry);
+    }
+    return;
+  }
   const duration = Number(service.duration_minutes) || 30;
   for (let minute = OPEN_MINUTES; minute + duration <= CLOSE_MINUTES; minute += Math.max(SLOT_STEP_MINUTES, CryoSchedule.blockedMinutes(duration))) {
     const hh = String(Math.floor(minute / 60)).padStart(2, "0");
@@ -222,6 +250,7 @@ function buildTimeGrid() {
 }
 
 function pickTime(time, el) {
+  if (bk.availabilityState !== "ready") return showToast("Цагийн хуваарийг эхлээд шалгана уу.");
   bk.time = time;
   document.querySelectorAll(".time-slot").forEach((s) => s.classList.remove("selected"));
   el.classList.add("selected");
@@ -410,7 +439,7 @@ function openModal() {
 }
 
 async function openBookingModal() {
-  bk = { dateKey: "", time: "", bank: "", bankName: "", service: null, services: [], blocks: [], selections: [], packageBooking: false };
+  bk = { dateKey: "", time: "", bank: "", bankName: "", service: null, services: [], blocks: [], availabilityState: "idle", selections: [], packageBooking: false };
   dateOffset = 0;
   buildDateTabs();
   buildTimeGrid();
