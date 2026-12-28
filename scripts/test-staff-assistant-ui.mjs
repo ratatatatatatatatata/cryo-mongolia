@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 
 const types = { html: 'text/html', js: 'application/javascript', css: 'text/css', svg: 'image/svg+xml' };
 const ubDay = (offset = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ulaanbaatar' }).format(new Date(Date.now() + offset * 86400000));
-const today = ubDay(0), tomorrow = ubDay(1), nextWeek = ubDay(7);
+const today = ubDay(0), tomorrow = ubDay(1), nextWeek = ubDay(7), lastDay = ubDay(29), outside = ubDay(30);
 
 const dataFor = (role, paid) => ({
   profiles: [{ id: 'u1', email: 'me@test.mn', full_name: 'Тест', role }],
@@ -110,8 +110,9 @@ async function open(browser, role, { paid = false } = {}) {
   return { page, errors, say, last, reply, press, rpc, count };
 }
 
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_EXECUTABLE ? { executablePath: process.env.CHROMIUM_EXECUTABLE } : {}) });
 try {
+  if (!process.env.CRYO_HORIZON_ONLY) {
   /* ══ an admin: any day is allowed ══ */
   const a = await open(browser, 'admin');
   assert.match(await a.reply(), /Болд маргааш 14:00 cryo cabin/, 'opens with what it can do');
@@ -501,20 +502,36 @@ try {
   assert.match(await a.reply(), /Ойлгосонгүй|олдсонгүй/);
   assert.deepEqual(a.errors, [], 'no script errors for an admin');
 
+  }
   /* ══ a staff member: the same limits as on the screens ══ */
   const s = await open(browser, 'staff', { paid: true });
-  await s.say(`Бат ${nextWeek} 14:00 cabin`);
-  assert.match(await s.reply(), /зөвхөн өнөөдөр, маргаашийн/);
+  await s.say(`Бат ${outside} 14:00 cabin`);
+  assert.match(await s.reply(), /30 хоног/);
   assert.equal(await s.count(() => window.inserted.length), 0);
-  await s.press('маргааш');
+  await s.say(`Бат ${nextWeek} 14:00 cabin`);
+  assert.match(await s.reply(), new RegExp(nextWeek));
   await s.press('Бүртгэх');
-  assert.equal((await s.count(() => window.inserted))[0].starts_at, `${tomorrow}T14:00:00+08:00`);
-  await s.say(`Бат 14:00-г ${nextWeek} болго`);
-  assert.match(await s.reply(), /зөвхөн өнөөдөр, маргаашийн/, 'staff cannot move a booking beyond tomorrow');
+  assert.equal((await s.count(() => window.inserted))[0].starts_at, `${nextWeek}T14:00:00+08:00`);
+  await s.say(`Бат 14:00-г ${lastDay} болго`);
+  assert.match(await s.reply(), new RegExp(`Шинэ ${lastDay} 14:00`));
+  await s.press('Өөрчлөх');
+  assert.equal((await s.rpc('edit_booking')).p_patch.starts_at, `${lastDay}T14:00:00+08:00`);
+  await s.say(`Бат 14:00-г ${outside} болго`);
+  assert.match(await s.reply(), /30 хоног/, 'staff cannot move a booking beyond day 30');
+  await s.say(`Бат ${lastDay} устга`);
+  assert.match(await s.reply(), /зөвхөн өнөөдөр, маргаашийн/, 'future deletion permission is unchanged');
+  await s.say(`Батболд ${lastDay} 15:00 cabin`);
+  assert.match(await s.reply(), new RegExp(lastDay));
+  await s.press('Бүртгэх');
+  assert.equal((await s.count(() => window.inserted))[1].starts_at, `${lastDay}T15:00:00+08:00`);
+  await s.say(`cabin ${lastDay} сул цаг`);
+  assert.match(await s.reply(), /сул цаг/);
+  await s.say(`cabin ${outside} сул цаг`);
+  assert.match(await s.reply(), /30 хоног/);
   await s.say('Сараа устга');
   assert.match(await s.reply(), /зөвхөн админ устгана/, 'staff cannot delete a paid booking');
   assert.equal(await s.count(() => window.rpcs.filter((c) => c.name === 'delete_booking').length), 0);
   assert.deepEqual(s.errors, [], 'no script errors for staff');
 
-  console.log('PASS staff assistant UI: booking, move, provider, status, delete, payment (split, remainder, refusal), extra income step by step, attendance, new customer, gift card (balance, deduct, issue), package (sell, visit, balance), team (visit, member), reading, navigation, staff limits. Mock data only.');
+  console.log(process.env.CRYO_HORIZON_ONLY ? 'PASS staff 30-day booking, move, availability, deletion boundaries in real admin page with mocked DB.' : 'PASS staff assistant UI full suite. Mock data only.');
 } finally { await browser.close(); }

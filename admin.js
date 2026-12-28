@@ -1667,7 +1667,8 @@ function renderBookings() {
       remove.type = 'button'; remove.className = 'btn-sm ghost'; remove.textContent = 'Устгах';
       remove.style.marginLeft = '6px';
       remove.onclick = () => deleteBooking(b, remove);
-      if (staffCanChange(b.booked_date)) noteCell.append(edit, remove);
+      if (staffCanChange(b.booked_date)) noteCell.append(edit);
+      if (staffCanDelete(b.booked_date)) noteCell.append(remove);
     }
     tr.appendChild(noteCell);
 
@@ -1698,13 +1699,17 @@ function syncBookingDeviceFilter() {
   }
 }
 
-// Staff work with yesterday, today and tomorrow only.
+// Thirty calendar booking days including today; yesterday is read-only.
+const STAFF_BOOKING_DAYS = 30;
 function staffBookingDays() {
-  const day = offset => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ulaanbaatar', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date(Date.now() + offset * 86400000));
-  return [day(-1), day(0), day(1)];
+  const formatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ulaanbaatar', year:'numeric', month:'2-digit', day:'2-digit' });
+  const now = Date.now();
+  return Array.from({ length: STAFF_BOOKING_DAYS + 1 }, (_, index) => formatter.format(new Date(now + (index - 1) * 86400000)));
 }
 
 const staffCanChange = day => isAdminUser() || staffBookingDays().slice(1).includes(day);
+// Do not broaden the pre-existing irreversible deletion permission with the booking horizon.
+const staffCanDelete = day => isAdminUser() || staffBookingDays().slice(1, 3).includes(day);
 
 function bookingDateToday() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ulaanbaatar', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date());
@@ -1747,8 +1752,8 @@ function renderBookingSchedule() {
   }
   $("bkAllDates").hidden=!isAdminUser();
   const staffDays = isAdminUser() ? null : staffBookingDays();
-  // Staff view yesterday–tomorrow, but book and edit only today and tomorrow.
-  date.min = staffDays ? staffDays[1] : ''; date.max = staffDays ? staffDays[2] : '';
+  // Staff can read yesterday, and book/edit from today through the 30-day window.
+  date.min = staffDays ? staffDays[1] : ''; date.max = staffDays ? staffDays.at(-1) : '';
   ['bkFromDate','bkToDate'].forEach(id => { $(id).min = staffDays ? staffDays[0] : ''; $(id).max = date.max; });
   if (staffDays && !staffDays.slice(1).includes(date.value)) date.value = staffDays[1];
   tabs.replaceChildren();
@@ -1911,7 +1916,7 @@ async function saveStaffBooking() {
     const list = [...slots].sort((a,b)=>a.startsAt.localeCompare(b.startsAt)).map(slot => `• ${slot.startsAt.slice(0,10)} ${slot.startsAt.slice(11,16)} · ${cache.services.find(s => s.id === slot.serviceId)?.name || ''}`).join('\n');
     if (!confirm(`${name}-д дараах ${slots.length} цагийг бүртгэх үү?\n\n${list}\n\nБуруу цаг байвал «Cancel» дараад × дээр дарж хасна уу.`)) return;
   }
-  if (slots.some(slot => !staffCanChange(slot.startsAt.slice(0,10)))) return alert('Ажилтан зөвхөн өнөөдөр, маргаашийн цагт захиалга бүртгэнэ. Бусад өдрийг сонголтоос хасна уу.');
+  if (slots.some(slot => !staffCanChange(slot.startsAt.slice(0,10)))) return alert('Ажилтан өнөөдрөөс эхлэн 30 хоногийн дотор цаг захиална. Бусад өдрийг сонголтоос хасна уу.');
   button.disabled = true;
 
   try {
@@ -3749,7 +3754,7 @@ async function openBookingPayment(booking, rows = null, method = 'cash') {
 
 /* ── admin: correct an existing appointment (customer, device, time) ── */
 async function deleteBooking(booking, button) {
-  if (!staffCanChange(booking.booked_date)) return alert('Ажилтан зөвхөн өнөөдөр, маргаашийн захиалгыг устгана.');
+  if (!staffCanDelete(booking.booked_date)) return alert('Ажилтан зөвхөн өнөөдөр, маргаашийн захиалгыг устгана.');
   const paid = booking.payment_status === 'paid';
   if (paid && !isAdminUser()) return alert('Төлбөр бүртгэгдсэн захиалгыг зөвхөн админ устгана.');
   const what = `${booking.customer_name} · ${booking.service || ''} · ${booking.booked_date || ''} ${booking.booked_time || ''}`;
@@ -3765,7 +3770,7 @@ async function deleteBooking(booking, button) {
 }
 
 function openBookingEdit(booking) {
-  if (!staffCanChange(booking.booked_date)) return alert('Ажилтан зөвхөн өнөөдөр, маргаашийн захиалгыг засна.');
+  if (!staffCanChange(booking.booked_date)) return alert('Ажилтан өнөөдрөөс эхлэн 30 хоногийн доторх захиалгыг засна.');
   let panel = $("bkEditForm");
   if (!panel) {
     panel = document.createElement('div');
@@ -3798,7 +3803,7 @@ function openBookingEdit(booking) {
     .sort((a, b) => calendarOf(a) - calendarOf(b) || Number(!!a.parent_id) - Number(!!b.parent_id) || Number(a.sort) - Number(b.sort))
     .forEach(s => svc.add(new Option((s.parent_id ? '— ' : '') + s.name, String(s.id))));
   svc.value = String(booking.service_id || '');
-  { const days = isAdminUser() ? null : staffBookingDays(); $("bkEditDate").min = days ? days[1] : ''; $("bkEditDate").max = days ? days[2] : ''; }
+  { const days = isAdminUser() ? null : staffBookingDays(); $("bkEditDate").min = days ? days[1] : ''; $("bkEditDate").max = days ? days.at(-1) : ''; }
   const paid = booking.payment_status === 'paid';
   ['bkEditService','bkEditDate','bkEditTime'].forEach(id => { $(id).disabled = paid; });
   $("bkEditSave").onclick = async () => {
@@ -3809,7 +3814,7 @@ function openBookingEdit(booking) {
     const patch = { customer_name: name, phone, note: $("bkEditNote").value.trim() || null };
     if (!paid) {
       if (!$("bkEditDate").value || !$("bkEditTime").value) return alert('Өдөр, цагаа оруулна уу.');
-      if (!staffCanChange($("bkEditDate").value)) return alert('Ажилтан зөвхөн өнөөдөр, маргаашийн цаг руу засна.');
+      if (!staffCanChange($("bkEditDate").value)) return alert('Ажилтан өнөөдрөөс эхлэн 30 хоногийн доторх цаг руу засна.');
       patch.service_id = Number(svc.value);
       patch.starts_at = `${$("bkEditDate").value}T${$("bkEditTime").value.slice(0,5)}:00+08:00`;
     }
@@ -5489,6 +5494,7 @@ function asstHandle(text) {
 
 /* ── booking: ask for whatever is missing, check the slot, then confirm ── */
 function asstBook() {
+  if (bookingsLoadState !== "ready") return asstBad("Захиалгын мэдээлэл бүрэн уншигдаагүй байна. Сул цагийг баталгаажуулах боломжгүй. Захиалгын хуудсаас дахин уншуулаад оролдоно уу.");
   const draft = asstDraft;
   const today = bookingDateToday();
   const cancel = asstCancel();
@@ -5546,7 +5552,7 @@ function asstBook() {
   /* when — a day that was not said means today, and the card says so */
   if (!draft.date) { draft.date = today; draft.assumedDay = true; }
   if (!staffCanChange(draft.date)) {
-    const said = `Ажилтан зөвхөн өнөөдөр, маргаашийн цагт захиалга бүртгэнэ. ${describeDay(draft.date, today)} боломжгүй.`;
+    const said = `Ажилтан өнөөдрөөс эхлэн 30 хоногийн дотор цаг захиална. ${describeDay(draft.date, today)} боломжгүй.`;
     draft.date = null;
     return asstBad(said + "\n\nӨөр өдөр бичнэ үү.", [asstType("өнөөдөр"), asstType("маргааш"), cancel]);
   }
@@ -5621,9 +5627,12 @@ function asstSlot(service, day, time, except = null) {
 /* the same insert the booking form makes, for one slot */
 async function asstSaveBooking({ name, phone, service, day, time, kind }) {
   asstDraft = null;
-  if (!staffCanChange(day)) return asstBad("Ажилтан зөвхөн өнөөдөр, маргаашийн цагт захиалга бүртгэнэ.");
+  if (bookingsLoadState !== "ready") return asstBad("Захиалгын мэдээлэл бүрэн уншигдаагүй тул хадгалсангүй. Дахин уншуулаад оролдоно уу.");
+  if (!staffCanChange(day)) return asstBad("Ажилтан өнөөдрөөс эхлэн 30 хоногийн дотор цаг захиална.");
   const who = asstEmployee();
   if (!who.ok) return;
+  const currentSlot = asstSlot(service, day, time);
+  if (currentSlot.problem) return asstBad("Цаг өөрчлөгдсөн тул захиалга хадгалагдаагүй. " + currentSlot.problem);
   const normalized = normalizePhone(phone);
   if (normalized.length !== 8 || name.trim().length > 160) return asstBad("Үйлчлүүлэгчийн нэр болон Монголын 8 оронтой утсыг шалгана уу.");
   try {
@@ -5729,7 +5738,7 @@ function asstStatus(parsed, line, status) {
 function asstDelete(parsed, line) {
   const rows = asstNarrow(asstRowsOf(parsed), { day: parsed.date, time: parsed.time, service: parsed.service });
   asstPick(parsed, line, rows, "Аль захиалгыг устгах вэ?", (booking) => {
-    if (!staffCanChange(asstDay(booking))) return asstBad("Ажилтан зөвхөн өнөөдөр, маргаашийн захиалгыг устгана.");
+    if (!staffCanDelete(asstDay(booking))) return asstBad("Ажилтан зөвхөн өнөөдөр, маргаашийн захиалгыг устгана.");
     const paid = booking.payment_status === "paid";
     if (paid && !isAdminUser()) return asstBad("Төлбөр бүртгэгдсэн захиалгыг зөвхөн админ устгана.");
     asstConfirm("Энэ захиалгыг бүрмөсөн устгах уу? Буцаах боломжгүй." + (paid ? "\nТөлбөр нь бүртгэгдсэн: борлуулалтын бичлэг архивлагдаж, тайлангаас хасагдана." : ""), [
@@ -5747,6 +5756,7 @@ function asstDelete(parsed, line) {
 
 /* ── move: a new time, day or device for an existing booking ── */
 function asstMove(parsed, line) {
+  if (bookingsLoadState !== "ready") return asstBad("Захиалгын мэдээлэл бүрэн уншигдаагүй. Дахин уншуулаад оролдоно уу.");
   const all = asstRowsOf(parsed);
   /* Two of a kind are "from … to …". One of a kind is where the booking is
      now if the customer has one there, and where it should go if not. */
@@ -5766,7 +5776,7 @@ function asstMove(parsed, line) {
     const service = toService || current;
     const day = toDay || asstDay(booking);
     if (!service) return asstBad("Энэ захиалгын үйлчилгээ олдсонгүй. Захиалга хуудаснаас засна уу.");
-    if (!staffCanChange(asstDay(booking)) || !staffCanChange(day)) return asstBad("Ажилтан зөвхөн өнөөдөр, маргаашийн захиалгыг, мөн тэр өдрүүд рүү л засна.");
+    if (!staffCanChange(asstDay(booking)) || !staffCanChange(day)) return asstBad("Ажилтан өнөөдрөөс эхлэн 30 хоногийн доторх захиалгыг тэр хугацаан дотор л өөрчилнө.");
 
     const phone = booking.phone || parsed.phone;
     if (!phone) return asstAsk(line, `${asstBookingLine(booking)}\n\nЭнэ захиалгад утас бүртгэгдээгүй. Захиалга засахад систем утас шаарддаг тул утасны дугаарыг нь бичнэ үү.`);
@@ -5780,6 +5790,9 @@ function asstMove(parsed, line) {
         ["Одоо", asstBookingLine(booking)],
         ["Шинэ", `${day} ${time} · ${service.name} · ${booking.customer_name}`],
       ], "Өөрчлөх", async () => {
+        if (bookingsLoadState !== "ready" || !staffCanChange(asstDay(booking)) || !staffCanChange(day)) throw new Error("Захиалгын мэдээлэл эсвэл хугацаа өөрчлөгдсөн. Дахин шалгана уу.");
+        const currentSlot = asstSlot(service, day, time, booking);
+        if (currentSlot.problem) throw new Error(currentSlot.problem);
         const patch = { customer_name: booking.customer_name, phone, note: booking.note || null, service_id: service.id, starts_at: `${day}T${time}:00+08:00` };
         const { data, error } = await sb.rpc("edit_booking", { p_booking_id: booking.id, p_patch: patch });
         if (error) {
@@ -5999,6 +6012,7 @@ function asstCustomer(parsed, line) {
 
 /* ── the read-only requests ── */
 function asstSchedule(parsed) {
+  if (bookingsLoadState !== "ready") return asstBad("Захиалгын мэдээлэл бүрэн уншигдаагүй байна. Дахин уншуулаад оролдоно уу.");
   const today = bookingDateToday();
   const day = parsed.date || today;
   const calendar = parsed.service ? calendarOf(parsed.service) : null;
@@ -6015,8 +6029,10 @@ function asstSchedule(parsed) {
 }
 
 function asstFree(parsed) {
+  if (bookingsLoadState !== "ready") return asstBad("Захиалгын мэдээлэл бүрэн уншигдаагүй тул сул цаг баталгаажуулахгүй. Дахин уншуулаад оролдоно уу.");
   const today = bookingDateToday();
   const day = parsed.date || today;
+  if (!staffCanChange(day)) return asstBad("Ажилтан өнөөдрөөс эхлэн 30 хоногийн дотор сул цагийг сонгож захиална.");
   if (!parsed.service) {
     const devices = asstServices().filter((service) => !service.parent_id);
     return void asstSay(`Аль төхөөрөмжийн сул цагийг харах вэ? (${describeDay(day, today)})`, { actions: devices.map((service) => asstType(service.name, `${service.name} ${day} сул цаг`)) });
