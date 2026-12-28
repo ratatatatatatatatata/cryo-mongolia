@@ -84,8 +84,9 @@ let availabilityUnsubscribe = null;
 let availabilityRequest = 0;
 
 function dateFromOffset(n) {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
+  // Build calendar tabs from the center's date, even when the visitor is abroad.
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ulaanbaatar" }).format(new Date());
+  const d = new Date(today + "T12:00:00");
   d.setDate(d.getDate() + n + 1);
   return d;
 }
@@ -190,14 +191,13 @@ async function pickDate(key, el) {
 }
 
 function isUnavailable(start, finishWithBuffer) {
-  const serviceId = Number(activeService()?.id || 0);
   const remoteBusy = bk.blocks.some((block) => {
     const occupiedStart = new Date(block.starts_at).getTime();
     const occupiedEnd = new Date(block.blocked_until || block.ends_at).getTime();
     return start < occupiedEnd && finishWithBuffer > occupiedStart;
   });
   const localBusy = bk.selections.some((item) => {
-    if (Number(item.service.id) !== serviceId) return false;
+    // One customer cannot use two devices at the same time.
     const occupiedStart = new Date(slotIso(item.dateKey, item.time)).getTime();
     const occupiedEnd = occupiedStart + CryoSchedule.blockedMinutes(item.service.duration_minutes) * 60000;
     return start < occupiedEnd && finishWithBuffer > occupiedStart;
@@ -231,7 +231,9 @@ function buildTimeGrid() {
     return;
   }
   const duration = Number(service.duration_minutes) || 30;
-  for (let minute = OPEN_MINUTES; minute + duration <= CLOSE_MINUTES; minute += Math.max(SLOT_STEP_MINUTES, CryoSchedule.blockedMinutes(duration))) {
+  const weekday = new Date(bk.dateKey + "T00:00:00Z").getUTCDay();
+  const closing = weekday === 0 || weekday === 6 ? Math.min(CLOSE_MINUTES, 19 * 60) : CLOSE_MINUTES;
+  for (let minute = OPEN_MINUTES; minute + duration <= closing; minute += Math.max(SLOT_STEP_MINUTES, CryoSchedule.blockedMinutes(duration))) {
     const hh = String(Math.floor(minute / 60)).padStart(2, "0");
     const mm = String(minute % 60).padStart(2, "0");
     const time = `${hh}:${mm}`;
@@ -243,7 +245,7 @@ function buildTimeGrid() {
     slot.className = "time-slot" + (busy ? " booked" : "") + (time === bk.time ? " selected" : "");
     slot.textContent = time;
     slot.disabled = busy;
-    slot.title = busy ? "Энэ төхөөрөмж тухайн хугацаанд захиалгатай" : minutesLabel(duration);
+    slot.title = busy ? "Захиалгатай эсвэл таны сонгосон цагтай давхцаж байна" : minutesLabel(duration);
     if (!busy) slot.onclick = () => pickTime(time, slot);
     grid.appendChild(slot);
   }
