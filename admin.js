@@ -1477,7 +1477,11 @@ function renderTodayDesk({listOnly=false}={}) {
           const {data,error}=await sb.rpc('complete_cryo_visit',{p_ids:confirmed.map(x=>x.id),p_actor:employee?.id||null,p_provider:Number(pick.value),...(unresolved.length?{p_contract:Number(packageSelect.value)}:{}),...(overrides.open ? {p_providers:Object.fromEntries([...providersBySlot].filter(([,select])=>select.value).map(([id,select])=>[id,Number(select.value)]))} : {})});
           if(error)throw error;
           applyCheckoutResult(data);renderBookings();renderOverview();
-          note.textContent=confirmed.length+' үйлчилгээ дууслаа. Төлбөрийн бүртгэл өөрчлөгдөөгүй.';
+          note.textContent=confirmed.length+' үйлчилгээ дууслаа.'+(packages.length?' Багцын '+packages.length+' эрх хасагдлаа.':'')+' Төлбөрийн бүртгэл өөрчлөгдөөгүй.';
+          if(packages.length) {
+            window.dispatchEvent(new CustomEvent('cryo:package-redemptions-changed'));
+            void refreshPackageRedemptions(packages.map(x=>x.id));
+          }
         }catch(error){note.textContent=error.message || 'Хадгалж чадсангүй.';finish.disabled=false;pick.disabled=false;packageSelect.disabled=false;}
       });
       finish.className='btn-sm primary';
@@ -1521,6 +1525,33 @@ function renderTodayDesk({listOnly=false}={}) {
     card.append(h,actions);list.append(card);
   }
   if(!list.children.length)list.append(mk('p',q?'Хайлт, шүүлтэд тохирох захиалга алга.':todayStage!=='all'?'Энэ төлөвт ирэлт алга.':'Өнөөдөр захиалга алга.','page-sub'));
+}
+
+// Every package-use completion must run through complete_cryo_visit; the
+// legacy status/provider controls do not own the entitlement ledger.
+function openPackageCompletion(booking) {
+  if (booking.booked_date !== bookingDateToday() || booking.status === 'done') {
+    alert('Өмнөх өдрийн эсвэл дууссан багцын захиалгыг автоматаар дахин хасахгүй. Админаар түүхийг тулгана уу.');
+    return;
+  }
+  switchView('bookings');
+  todayStage='all';
+  const search=$('todaySearch');
+  if(search)search.value=booking.ref||booking.customer_name||'';
+  renderTodayDesk({listOnly:true});
+  const card=$('todayList')?.querySelector('article');
+  const complete=[...(card?.querySelectorAll('details')||[])].find(d=>['Үйлчилгээ дуусгах','Ирэлтгүйгээр дуусгах'].includes(d.querySelector('summary')?.textContent));
+  if(complete)complete.open=true;
+  $('todayFeedback').textContent='Багцын эрхийг эндээс үйлчилгээ дуусгахад автоматаар хасна. '+(booking.status==='pending'?'Эхлээд ирэлтийг бүртгэнэ үү.':'Ажилтан, шаардлагатай бол багцаа сонгоно уу.');
+  card?.scrollIntoView({block:'nearest'});
+}
+
+async function refreshPackageRedemptions(bookingIds) {
+  const result=await sb.from('package_redemptions').select('id,contract_id,session_id,used_on,units,service_id,service_label,staff_id,notes,completed_booking_id').in('completed_booking_id',bookingIds);
+  if(result.error){console.warn('[package redemptions] refresh:',result.error.message);return;}
+  const rows=result.data||[], ids=new Set(rows.map(x=>Number(x.id)));
+  cache.redemptions=[...cache.redemptions.filter(x=>!ids.has(Number(x.id))),...rows];
+  renderContracts();renderCoverage();
 }
 
 function renderBookings() {
@@ -1610,6 +1641,7 @@ function renderBookings() {
       sel.appendChild(o);
     });
     sel.addEventListener("change", async () => {
+      if(b.booking_kind==='package'&&sel.value==='done'){sel.value=b.status;openPackageCompletion(b);return;}
       const employee = bookingEmployee();
       if (!isAdminUser() && !employee) { sel.value=b.status; return alert('Бүртгэх ажилтны нэрээ сонгоно уу.'); }
       st.classList.add("saving");
@@ -1644,6 +1676,7 @@ function renderBookings() {
     provider.disabled = b.status === 'cancelled';
     provider.addEventListener('change', async () => {
       if (!provider.value) { provider.value = b.performed_by ? String(b.performed_by) : ''; return; }
+      if(b.booking_kind==='package'){provider.value=b.performed_by?String(b.performed_by):'';openPackageCompletion(b);return;}
       provider.disabled = true;
       try {
         const {data,error} = await sb.rpc('record_booking_provider', {p_booking_id:b.id,p_staff_id:Number(provider.value)});
@@ -5718,6 +5751,7 @@ function asstStatus(parsed, line, status) {
   asstPick(parsed, line, rows, "Аль захиалга вэ?", (booking) => {
     const who = asstEmployee();
     if (!who.ok) return;
+    if(booking.booking_kind==='package'&&status==='done')return asstSay('Багцын эрхийг нэг удаа, зөв үйлчилгээнээс хасахын тулд өнөөдрийн захиалгын дуусгах хэсгийг ашиглана уу.',{actions:[{label:'Багцын үйлчилгээ дуусгах',primary:true,run:()=>{$('asstClose')?.click();openPackageCompletion(booking);}},asstCancel()]});
     const verb = { cancelled: "Цуцлах", confirmed: "Баталгаажуулах", done: "Биелсэн болгох" }[status];
     asstConfirm(`${verb} үү?`, [
       ["Захиалга", asstBookingLine(booking)],
@@ -5812,6 +5846,7 @@ function asstMove(parsed, line) {
 function asstProvider(parsed, line) {
   const rows = asstNarrow(asstRowsOf(parsed), { day: parsed.date, time: parsed.time, service: parsed.service });
   asstPick(parsed, line, rows, "Аль захиалга вэ?", (booking) => {
+    if(booking.booking_kind==='package')return asstSay('Багцын эрхийг давхар хасахгүйгээр үйлчилгээ дуусгах хэсгээс ажилтнаа бүртгэнэ үү.',{actions:[{label:'Багцын үйлчилгээ дуусгах',primary:true,run:()=>{$('asstClose')?.click();openPackageCompletion(booking);}},asstCancel()]});
     const save = (person) => asstConfirm("Үйлчилгээ үзүүлсэн ажилтныг бүртгэх үү?", [
       ["Захиалга", asstBookingLine(booking)],
       ["Ажилтан", person.name],
