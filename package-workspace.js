@@ -229,7 +229,7 @@ function renderSelectedPackage() {
   renderAccount(contract);
   $("pkgVisitBody").innerHTML = history.length ? history.map((item) => {
     const employee = staff.find((person) => Number(person.id) === Number(item.staff_id));
-    return `<tr><td class="t-mono">${safe(item.used_on)}</td><td class="t-strong">${safe(item.service_label || "—")}</td><td>${safe(item.units || 1)}</td><td>${safe(employee?.name || "—")}</td><td class="record-note">${safe(item.notes || "—")}</td></tr>`;
+    return `<tr><td class="t-mono">${safe(item.used_on)}</td><td class="t-strong">${safe(item.service_label || "—")}</td><td>${safe(item.units || 1)}</td><td>${safe(employee?.name || "—")}</td><td class="record-note">${safe(item.completed_booking_id ? ("Захиалгаас автоматаар · #"+item.completed_booking_id) : (item.notes || "Гараар"))}</td></tr>`;
   }).join("") : '<tr><td colspan="5"><div class="empty">Энэ багцын ашиглалтын түүх алга.</div></td></tr>';
   const employee = currentStaff();
   $("pkgVisitStaff").textContent = employee ? `Бүртгэх ажилтан: ${employee.name}` : "Хажуугийн хэсгээс бүртгэх ажилтны нэрийг сонгоно уу";
@@ -287,7 +287,7 @@ async function load() {
     sb.from("package_sales_leads").select("*").order("created_at", { ascending: false }),
     sb.from("profiles").select("role").eq("id", user.id).maybeSingle(),
     allRows(() => sb.from("customer_package_contracts").select("id,customer_id,customer_label,package_id,package_label,total_units,status,purchased_on,expires_on,notes,service_units,agreed_price,opening_paid").order("customer_label").order("id")),
-    allRows(() => sb.from("package_redemptions").select("id,contract_id,used_on,units,service_id,service_label,staff_id,notes,created_at").order("used_on", { ascending: false }).order("id")),
+    allRows(() => sb.from("package_redemptions").select("id,contract_id,used_on,units,service_id,service_label,staff_id,notes,created_at,completed_booking_id").order("used_on", { ascending: false }).order("id")),
     sb.from("services").select("*").eq("active", true).neq("category", "legacy-import").order("sort"),
     sb.rpc('package_payment_history'),
     allRows(()=>sb.from('package_account_events').select('id,contract_id,action,detail,created_at').order('id')),
@@ -423,6 +423,9 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("cryo:staff-changed", () => { options(); renderLeads(); });
   /* the staff assistant sells packages and records visits through the same tables */
   window.addEventListener("cryo:assistant-changed", () => { load(); });
+  // Today completion writes the redemption atomically on the server. Refresh
+  // the account immediately rather than leaving an old entitlement balance.
+  window.addEventListener("cryo:package-redemptions-changed", () => { load(); });
   sb.auth.onAuthStateChange((_event, session) => {
     if (!session) { loadedUserId=null; return; }
     if (session.user.id !== loadedUserId) setTimeout(load, 0);
