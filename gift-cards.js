@@ -9,7 +9,7 @@ const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ulaanbaat
 const METHODS = { golomt: 'Голомт', khan: 'Хаан', cash: 'Бэлэн', invoice: 'Нэхэмжлэх', barter: 'Бартер', internal: 'Дотоод', promo: 'Урамшуулал' };
 
 let cards = [], uses = [], staff = [], user = null, isAdmin = false, selected = null, loading = false;
-let issueRequest = crypto.randomUUID(), useRequest = crypto.randomUUID();
+let issueRequest = crypto.randomUUID(), useRequest = crypto.randomUUID(), upgradeRequest = crypto.randomUUID();
 
 function employee() {
   const id = Number($('sharedStaffSelect')?.value);
@@ -142,12 +142,13 @@ function renderDetail() {
       <div class="field"><label for="gcUseService">Авсан үйлчилгээ</label><input class="ctl" id="gcUseService" maxlength="200"></div>
       <div class="field"><label for="gcUseNote">Тэмдэглэл</label><input class="ctl" id="gcUseNote" maxlength="500"></div>
       <div class="field" id="gcExtraField" hidden><label for="gcExtraMethod">Нэмэлт төлбөрийн хэлбэр *</label><select class="ctl" id="gcExtraMethod"><option value="">Сонгох</option><option value="cash">Бэлэн</option><option value="khan">Хаан</option><option value="golomt">Голомт</option><option value="barter">Бартер</option></select></div>
-    </div><p class="page-sub" id="gcUseSummary" role="status"></p><div class="form-actions"><button class="btn-sm primary" id="gcUseSave">Ашиглалт хасах</button></div>` : `<p class="page-sub">${card.archived_at ? 'Архивласан карт.' : 'Энэ картын үлдэгдэл дууссан.'}</p>`}
+    </div><p class="page-sub" id="gcUseSummary" role="status"></p><div class="form-actions"><button class="btn-sm primary" id="gcUseSave">Ашиглалт хасах</button><button class="btn-sm ghost" id="gcUpgradeOpen">Багц руу шилжүүлэх</button></div><div id="gcUpgradePanel" hidden></div>` : `<p class="page-sub">${card.archived_at ? 'Архивласан карт.' : 'Энэ картын үлдэгдэл дууссан.'}</p>`}
     <div class="form-sub">Ашиглалтын түүх</div>
     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Өдөр</th><th>Дүн</th><th>Үйлчилгээ</th><th>Ажилтан</th><th>Тэмдэглэл</th><th></th></tr></thead><tbody>
-    ${history.length ? history.map(u => `<tr><td class="t-mono">${safe(u.used_on)}</td><td class="t-mono t-strong">${money(u.amount)}${Number(u.extra_amount) > 0 ? `<div style="font-size:11.5px;color:var(--text-muted)">+ нэмэлт ${money(u.extra_amount)} · ${safe(METHODS[u.extra_method] || '')}</div>` : ''}</td><td>${safe(u.service || '—')}</td><td>${safe(staff.find(s => Number(s.id) === Number(u.staff_id))?.name || '—')}</td><td class="record-note">${safe(u.note || '—')}</td><td>${isAdmin ? `<button class="btn-sm ghost" data-use="${u.id}">Буцаах</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="6"><div class="empty">Ашиглалт бүртгэгдээгүй.</div></td></tr>'}
+    ${history.length ? history.map(u => `<tr><td class="t-mono">${safe(u.used_on)}</td><td class="t-mono t-strong">${money(u.amount)}${Number(u.extra_amount) > 0 ? `<div style="font-size:11.5px;color:var(--text-muted)">+ нэмэлт ${money(u.extra_amount)} · ${safe(METHODS[u.extra_method] || '')}</div>` : ''}</td><td>${safe(u.service || '—')}</td><td>${safe(staff.find(s => Number(s.id) === Number(u.staff_id))?.name || '—')}</td><td class="record-note">${safe(u.note || '—')}</td><td>${u.package_contract_id ? '<span class="page-sub">Багцад шилжсэн</span>' : isAdmin ? `<button class="btn-sm ghost" data-use="${u.id}">Буцаах</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="6"><div class="empty">Ашиглалт бүртгэгдээгүй.</div></td></tr>'}
     </tbody></table></div></div>`;
   if ($('gcUseSave')) {
+    $('gcUpgradeOpen').onclick = () => openUpgrade(card);
     $('gcUseSave').onclick = () => deduct(card);
     const sync = () => {
       const total = Number($('gcUseAmount').value) || 0, extra = Math.max(0, total - left);
@@ -161,6 +162,69 @@ function renderDetail() {
   }
   if ($('gcArchive')) $('gcArchive').onclick = () => manage({ action: card.archived_at ? 'restore' : 'archive', card_id: card.id }, card.archived_at ? null : `${card.code} картыг архивлах уу?`);
   host.querySelectorAll('[data-use]').forEach(button => button.onclick = () => manage({ action: 'remove_use', use_id: Number(button.dataset.use) }, 'Энэ ашиглалтыг буцааж, үлдэгдэлд нэмэх үү?'));
+}
+
+// Only the selected recipient can redeem. A card's phone is authoritative;
+ // without a recorded phone, staff select the exact matching recipient name.
+const phoneDigits = value => String(value || '').replace(/[^0-9]/g, '');
+const normalizedName = value => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
+export function upgradeQuote(left, price) {
+  if (!Number.isSafeInteger(left) || left <= 0 || !Number.isSafeInteger(price) || price <= 0) return null;
+  const credit = Math.min(left, price);
+  return { credit, extra: price - credit, remaining: left - credit };
+}
+async function openUpgrade(card) {
+  const host = $('gcUpgradePanel'), open = $('gcUpgradeOpen');
+  if (!host || !open || open.disabled) return;
+  open.disabled = true; host.hidden = false; host.textContent = 'Багцын мэдээлэл ачаалж байна…';
+  try {
+    const [catalog, customers] = await Promise.all([allRows('packages'), allRows('customers')]);
+    if (Number(selected) !== Number(card.id) || host !== $('gcUpgradePanel')) return;
+    const available = catalog.filter(p => p.active && !p.archived_at && Number(p.price)>0
+      && Array.isArray(p.service_units) && p.service_units.some(s=>Number(s.units)>0));
+    const phone = phoneDigits(card.recipient_phone), hasPhone = phone.length===8 && phone!=='00000000';
+    const recipients = customers.filter(c => hasPhone ? phoneDigits(c.phone)===phone : normalizedName(c.full_name)===normalizedName(card.recipient_name));
+    host.innerHTML = `<div class="form-sub">Gift card-аар багц авах</div>
+      <div class="form-grid">
+      <div class="field"><label for="gcUpgradeCustomer">Үйлчлүүлэгч *</label><select class="ctl" id="gcUpgradeCustomer"><option value="">Сонгох</option>${recipients.map(c=>`<option value="${c.id}">${safe(c.full_name)} · ${safe(c.phone)}</option>`).join('')}</select></div>
+      <div class="field"><label for="gcUpgradePackage">Багц *</label><select class="ctl" id="gcUpgradePackage"><option value="">Сонгох</option>${available.map(p=>`<option value="${p.id}">${safe(p.name)} · ${money(p.price)}</option>`).join('')}</select></div>
+      <div class="field" id="gcUpgradeMethodField" hidden><label for="gcUpgradeMethod">Зөрүү төлөх хэлбэр *</label><select class="ctl" id="gcUpgradeMethod"><option value="">Сонгох</option><option value="golomt">Голомт</option><option value="khan">Хаан</option><option value="cash">Бэлэн</option><option value="barter">Бартер</option></select></div>
+      </div><p id="gcUpgradeQuote" class="page-sub" role="status"></p>
+      <p class="page-sub">${recipients.length?'Багцын эрх нээгдэнэ. Зөвхөн зөрүү төлбөр борлуулалтад нэмэгдэнэ.':'Энэ картын авсан хүн Үйлчлүүлэгчид хэсэгт бүртгэгдээгүй байна. Нэр, утсыг баталгаажуулж бүртгээд дахин нээнэ үү.'}</p>
+      <div class="form-actions"><button class="btn-sm primary" id="gcUpgradeSave" disabled>Багц авч, зөрүү төлөх</button><button class="btn-sm ghost" id="gcUpgradeCancel">Болих</button></div>`;
+    if (recipients.length===1) $('gcUpgradeCustomer').value=String(recipients[0].id);
+    const sync = () => {
+      const pkg=available.find(p=>String(p.id)===$('gcUpgradePackage').value);
+      const quote=pkg && upgradeQuote(balance(card),Number(pkg.price));
+      $('gcUpgradeMethodField').hidden=!quote || !quote.extra;
+      $('gcUpgradeQuote').textContent=quote ? `Багцын үнэ ${money(pkg.price)} · Картаас ${money(quote.credit)} · Төлөх зөрүү ${money(quote.extra)} · Карт үлдэх ${money(quote.remaining)}` : 'Багцаа сонгоно уу.';
+      $('gcUpgradeSave').disabled=!quote || !$('gcUpgradeCustomer').value || (!!quote.extra && !$('gcUpgradeMethod').value);
+    };
+    $('gcUpgradeCustomer').onchange=sync; $('gcUpgradePackage').onchange=sync; $('gcUpgradeMethod').onchange=sync;
+    $('gcUpgradeCancel').onclick=()=>{host.hidden=true;host.innerHTML='';open.disabled=false;};
+    $('gcUpgradeSave').onclick=async()=>{
+      const button=$('gcUpgradeSave');
+      if(button.disabled)return;
+      const pkg=available.find(p=>String(p.id)===$('gcUpgradePackage').value);
+      const recipient=recipients.find(c=>String(c.id)===$('gcUpgradeCustomer').value);
+      const quote=pkg&&upgradeQuote(balance(card),Number(pkg.price));const who=employee();
+      if(!quote||!recipient||(!who&&!isAdmin))return alert('Үйлчлүүлэгч, багц, бүртгэх ажилтнаа сонгоно уу.');
+      if(!confirm(`${recipient.full_name}: ${pkg.name}. Картаас ${money(quote.credit)}, зөрүү ${money(quote.extra)}. Төлбөрийг баталгаажуулах уу?`))return;
+      button.disabled=true; $('gcUseSave').disabled=true;
+      try{
+        const {data,error}=await sb.rpc('upgrade_gift_card_package',{p:{request_id:upgradeRequest,staff_id:who?.id||null,card_id:card.id,customer_id:recipient.id,package_id:pkg.id,expected_price:Number(pkg.price),expected_credit:quote.credit,expected_extra:quote.extra,extra_method:quote.extra?$('gcUpgradeMethod').value:null}});
+        if(error)throw error;
+        if(!data?.use||!data?.contract)throw Error('Багцын баталгаа ирсэнгүй');
+        upgradeRequest=crypto.randomUUID();
+        uses=[...uses.filter(u=>Number(u.id)!==Number(data.use.id)),data.use];
+        if(data.sale)window.dispatchEvent(new CustomEvent('cryo:sale-saved',{detail:data.sale}));
+        window.dispatchEvent(new CustomEvent('cryo:package-changed',{detail:data.contract}));
+        say(`${pkg.name} · багцын эрх үүслээ. Зөрүү ${money(quote.extra)}, картын үлдэгдэл ${money(data.balance)}.`);
+        render();
+      }catch(error){alert('Багц авч чадсангүй: '+error.message);button.disabled=false;if($('gcUseSave'))$('gcUseSave').disabled=false;}
+    };
+    sync();
+  }catch(error){host.textContent='Багцын мэдээлэл ачаалж чадсангүй: '+error.message;open.disabled=false;}
 }
 
 async function issue() {
