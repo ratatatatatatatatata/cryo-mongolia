@@ -1,7 +1,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const elements=new Map(),el=id=>{if(!elements.has(id))elements.set(id,{value:'',innerHTML:'',textContent:'',disabled:false,hidden:false,focus(){},before(){},querySelectorAll(){return[];},addEventListener(){}});return elements.get(id);};
-let boot,auth,workbook,loadCount=0;
-const context=vm.createContext({window:{CRYO_SUPABASE:{},addEventListener(){}},document:{getElementById:el,createElement:()=>({className:'',textContent:'',onclick:null}),addEventListener(name,fn){boot=fn;}},createClient:()=>({auth:{onAuthStateChange(fn){auth=fn;}}}),crypto:require('node:crypto').webcrypto,Intl,Date,setTimeout:fn=>fn(),matchesName:()=>true,downloadWorkbook:sheets=>workbook=sheets});
+let boot,auth,workbook,exportFilename,loadCount=0;
+const context=vm.createContext({window:{CRYO_SUPABASE:{},addEventListener(){}},document:{getElementById:el,createElement:()=>({className:'',textContent:'',onclick:null}),addEventListener(name,fn){boot=fn;}},createClient:()=>({auth:{onAuthStateChange(fn){auth=fn;}}}),crypto:require('node:crypto').webcrypto,Intl,Date,setTimeout:fn=>fn(),matchesName:()=>true,downloadWorkbook:(sheets,filename)=>{workbook=sheets;exportFilename=filename;}});
 vm.runInContext(fs.readFileSync('sports-teams.js','utf8').replace(/^import .*;$/gm,''),context);
 context.countLoad=()=>loadCount++;vm.runInContext('load=countLoad;',context);boot();
 vm.runInContext("ready=true;user={id:'same'};",context);auth('SIGNED_IN',{user:{id:'same'}});assert.equal(loadCount,1);
@@ -21,3 +21,15 @@ vm.runInContext("isTeamAdmin=false;renderDetail()",context);assert.ok(!el('stDet
 vm.runInContext("teams[0].archived_at='2026-10-14';renderTeams();renderDetail()",context);assert.ok(!el('stTeams').innerHTML.includes('Баг A'));assert.ok(!el('stDetail').innerHTML.includes('id="stExport"'));
 el('stArchived').checked=true;vm.runInContext('renderTeams();renderDetail()',context);assert.match(el('stTeams').innerHTML,/Баг A/);assert.match(el('stDetail').innerHTML,/id="stExport"/);
 console.log('Admin archive controls, staff restrictions and archived-history visibility passed');
+
+// The visible roster, summary and workbook must use the same rows.
+vm.runInContext(`teams=[{id:1,name:'Team A'},{id:2,name:'Team B'}]; members=[{id:1,team_id:1,full_name:'Active A'},{id:2,team_id:1,full_name:'Active B'},{id:3,team_id:1,full_name:'Archived C',archived_at:'2026-12-20'},{id:4,team_id:2,full_name:'Other team'}]; selected=1;
+const visit=(member,day,price,team=1)=>({team_id:team,member_id:member,service_label:'Device',visited_at:day+'T02:00:00Z',price});visits=[...Array.from({length:4},()=>visit(1,'2026-12-18',7000)),...Array.from({length:5},()=>visit(2,'2026-12-12',11000)),...Array.from({length:4},()=>visit(3,'2026-12-17',13000)),visit(3,'2026-12-12',0),visit(3,'2026-12-17',0),visit(1,'2026-11-30',999),visit(4,'2026-12-18',999,2)];`,context);
+el('stMonth').value='2026-12';el('stArchived').checked=false;vm.runInContext('setMonth();exportExcel()',context);
+assert.match(el('stExportScope').textContent,/Зөвхөн идэвхтэй гишүүд/);assert.match(el('stDetail').innerHTML,/9 оролт/);assert.match(el('stDetail').innerHTML,/83,000 ₮/);assert.ok(!el('stDetail').innerHTML.includes('Archived C'));assert.equal(workbook[0].rows.length,10);assert.equal(workbook[0].rows.at(-1)[4],83000);assert.ok(!workbook[0].rows.some(r=>r[1]==='Archived C'));assert.ok(!exportFilename.includes('-history'));
+el('stArchived').checked=true;vm.runInContext('renderTeams();renderDetail();exportExcel()',context);assert.match(el('stExportScope').textContent,/Устгасан гишүүдийн түүхтэй/);assert.match(el('stDetail').innerHTML,/15 оролт/);assert.match(el('stDetail').innerHTML,/135,000 ₮/);assert.match(el('stDetail').innerHTML,/Archived C/);assert.equal(workbook[0].rows.length,16);assert.equal(workbook[0].rows.at(-1)[4],135000);assert.equal(workbook[0].rows.filter(r=>r[1]==='Archived C').length,6);assert.match(exportFilename,/-history\.xlsx$/);
+// A second team with no archived members is unchanged by the history toggle.
+vm.runInContext('selected=2;renderTeams();renderDetail();exportExcel()',context);assert.equal(workbook[0].rows.length,2);assert.equal(workbook[0].rows.at(-1)[4],999);el('stArchived').checked=false;vm.runInContext('renderTeams();renderDetail();exportExcel()',context);assert.equal(workbook[0].rows.length,2);assert.equal(workbook[0].rows.at(-1)[4],999);
+// Hidden archived team or no selection cannot be exported.
+vm.runInContext("teams[1].archived_at='2026-12-20';renderTeams();renderDetail()",context);workbook=null;vm.runInContext('exportExcel()',context);assert.equal(workbook,null);el('stArchived').checked=true;vm.runInContext('renderTeams();renderDetail();exportExcel()',context);assert.equal(workbook[0].rows.length,2);assert.equal(workbook[0].rows.at(-1)[4],999);
+assert.equal(vm.runInContext('visits.length',context),17);console.log('Shared active roster and archived-history report: 9 vs 15 rows, totals, other team, date range and no data loss passed');
