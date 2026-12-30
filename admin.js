@@ -140,6 +140,7 @@ function fmtDate(v) {
    ══════════════════════════════════════════════════════════════ */
 (async function boot() {
   wireNav();
+  wireDailyWorkspace();
   wireOverview();
   wireBookingFilters();
   wireReports();
@@ -471,6 +472,8 @@ async function loadAll() {
   cache.services = res[2].data || [];
   cache.packages = res[3].data || [];
   cache.months = res[4].data || [];
+  cache.deskSalesReady = !res[5].error;
+  cache.deskPackagesReady = !res[13].error && !res[14].error;
   cache.sales = res[5].data || [];
   cache.expenses = res[6].data || [];
   cache.staff = res[7].data || [];
@@ -6696,4 +6699,178 @@ function wireAssistant() {
     asstUser(text);
     asstHandle(text);
   });
+}
+
+// Daily workspace. Actions delegate to existing forms and never submit them.
+function wireDailyWorkspace() {
+  const main = document.querySelector('#shell .main');
+  if (!main || $('deskTools')) return;
+  const tools = document.createElement('div');
+  tools.id = 'deskTools';
+  tools.innerHTML = `
+    <button id="deskLookup" aria-haspopup="dialog"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>Нэр, утас, захиалга хайх<kbd>/</kbd></button>
+    <button id="deskBook">＋ Цаг авах</button><button id="deskClient">＋ Үйлчлүүлэгч</button>
+    <button id="deskSale" hidden>＋ Борлуулалт</button><button id="deskCheck">Төлбөр шалгах</button>`;
+  main.prepend(tools);
+  const side=document.querySelector('#shell .side');
+  for(const id of ['Overview','Bookings','Customers','Packages','GiftCards','SportsTeams','Messages','Reports','Ledger','Expenses','Services','Attendance','Staff','Payroll','Inventory','Coverage','Users']){
+    const button=$('nav'+id);
+    if(button)side.insertBefore(button,side.querySelector('.side-foot'));
+  }
+  const box = document.createElement('section');
+  box.id='deskDay';
+  box.innerHTML = `<div class="deskHeading"><h2>Өнөөдрийн ирэлт</h2><span id="deskDate"></span></div>
+    <div id="deskStats"></div><div id="deskQueue"></div>
+    <details id="deskMore"><summary>Төхөөрөмжийн захиалга ба багцын хугацаа</summary><div id="deskDevices"></div><div id="deskExpiry"></div></details>`;
+  document.querySelector('[data-panel="overview"] .page-head').after(box);
+  const dialog=document.createElement('dialog');
+  dialog.id='deskDialog';
+  dialog.setAttribute('aria-label','Нэгдсэн хайлт');
+  dialog.innerHTML=`<div class="deskHeading"><h2>Нэгдсэн хайлт</h2><button type="button" class="btn-sm ghost">Хаах ✕</button></div>
+    <input type="search" autocomplete="off" class="ctl" placeholder="Нэр, утас, захиалгын дугаар" aria-label="Нэр, утас, захиалгын дугаар">
+    <div id="deskHits" aria-live="polite"></div>`;
+  main.append(dialog);
+  const input=dialog.querySelector('input'), hits=$('deskHits');
+  const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el};
+  function action(host,title,detail,run) {
+    const button=node('button','');
+    button.type='button';
+    button.append(node('strong',title),node('span',detail));
+    button.onclick=run; host.append(button); return button;
+  }
+  function openPage(id) {
+    const nav=$(id);
+    if (!nav?.getClientRects().length) return false;
+    dialog.close(); nav.click(); window.scrollTo(0,0); return true;
+  }
+  function showStage(stage,query='') {
+    if(!openPage('navBookings'))return;
+    $('todaySearch').value=query;
+    todayStage=stage;
+    renderTodayDesk({listOnly:true});
+    $('todayDesk').scrollIntoView({block:'start'});
+  }
+  $('deskBook').onclick=()=>{
+    if(!openPage('navBookings'))return;
+    if(bookingsLoadState==='ready') $('todayNewBooking').click();
+    else $('todayDesk').scrollIntoView();
+  };
+  $('deskClient').onclick=()=>{
+    if(!openPage('navCustomers'))return;
+    if($('cusForm').style.display==='none') $('cusAdd').click();
+    $('cusForm').scrollIntoView({block:'center'});
+    $('cusName').focus({preventScroll:true});
+  };
+  $('deskSale').onclick=()=>{
+    if(!isAdminUser()||!openPage('navReports'))return;
+    if($('ledForm').style.display==='none') $('repSales').click();
+    else {
+      const panel=$('ledForm').closest('[data-panel]');
+      if(panel) switchView(panel.dataset.panel);
+    }
+    $('ledForm').scrollIntoView({block:'center'});
+  };
+  $('deskCheck').onclick=()=>showStage('payment');
+  function detail(row){
+    if(openPage('navPackages'))openContractDetail(row);
+  }
+  function search(){
+    hits.replaceChildren();hits.scrollTop=0;
+    const q=input.value.trim().toLowerCase();
+    if(q.length<2){hits.append(node('p','Хамгийн багадаа 2 тэмдэгт оруулна уу.'));return}
+    if(bookingsLoadState==='loading'){hits.append(node('p','Бүртгэл уншиж байна…'));return}
+    const digits=/^[+\d ()-]+$/.test(q)?normalizePhone(q):'';
+    const match=(n,p)=>digits?normalizePhone(p).includes(digits):matchesName(n||'',q);
+    function group(label,rows,draw){
+      if(!rows.length)return;
+      hits.append(node('h3',label+' · '+rows.length));
+      rows.slice(0,8).forEach(draw);
+      if(rows.length>8)hits.append(node('p','Эхний 8 үр дүн. Хайлтаа нарийвчилна уу.'));
+    }
+    group('Үйлчлүүлэгч',cache.customers.filter(c=>match(c.full_name,c.phone)),c=>{
+      action(hits,c.full_name,c.phone||'Утасгүй',()=>{
+        hits.replaceChildren();hits.scrollTop=0;
+        action(hits,'← Хайлтын үр дүн',q,search);
+        action(hits,c.full_name,(c.phone||'')+' · Бүртгэл нээх',()=>{
+          if(!openPage('navCustomers'))return;
+          $('cusSearch').value=c.phone||c.full_name;renderCustomers();
+        });
+        const phone=normalizePhone(c.phone);
+        const visits=cache.bookings.filter(b=>phone&&normalizePhone(b.phone)===phone&&nameKey(b.customer_name||'')===nameKey(c.full_name||'')&&!b.team_id);
+        hits.append(node('h3','Нэр, утас таарсан сүүлийн үйлчилгээ'));
+        if(!visits.length)hits.append(node('p','Тохирох захиалга олдсонгүй.'));
+        visits.sort((a,b)=>String(b.starts_at).localeCompare(String(a.starts_at))).slice(0,6).forEach(b=>hits.append(node('p',bookingLabel(b))));
+        drawContracts(contractRows().filter(r=>nameKey(r.__customer)===nameKey(c.full_name||'')));
+      });
+    });
+    function bookingLabel(b){
+      return [b.booked_date,b.booked_time,cache.services.find(s=>Number(s.id)===Number(b.service_id))?.name||b.service,STATUS_MN[b.status]||b.status,b.ref].filter(Boolean).join(' · ');
+    }
+    function drawContracts(rows){
+      if(cache.deskPackagesReady===false){hits.append(node('p','Багцын мэдээлэл бүрэн уншигдсангүй.'));return}
+      group('Нэр таарсан багц · эзэмшигчийг нягтална уу',rows,r=>action(hits,r.__customer+' · '+r.__label,
+        'Үлдэгдэл '+(r.__left??'—')+' · '+(r.expires_on||'Хугацаагүй')+' · '+(CPK_STATUS[packageStateOf(r)]||[r.status])[0],()=>detail(r)));
+    }
+    if(!digits)drawContracts(contractRows().filter(r=>matchesName(r.__customer,q)||r.__label.toLowerCase().includes(q)));
+    if(bookingsLoadState==='ready')group('Захиалга',cache.bookings.filter(b=>match(b.customer_name,b.phone)||[b.ref,b.booking_group].some(x=>String(x||'').toLowerCase().includes(q))),b=>{
+      if(b.booked_date===bookingDateToday()&&b.status!=='cancelled')action(hits,b.customer_name,bookingLabel(b),()=>showStage('all',b.ref||b.customer_name));
+      else hits.append(node('p',(b.customer_name||'')+' · '+bookingLabel(b)));
+    });
+    else hits.append(node('p','Захиалгын мэдээлэл бэлэн биш байна.'));
+    if(!hits.childElementCount)hits.append(node('p','Илэрц олдсонгүй.'));
+  }
+  dialog.querySelector('button').onclick=()=>dialog.close();
+  dialog.onclose=()=>{hits.replaceChildren();input.value=''};
+  $('deskLookup').onclick=()=>{dialog.showModal();input.focus();search()};
+  input.oninput=search;
+  document.addEventListener('keydown',e=>{
+    if(e.key==='/'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.target.closest('input,textarea,select,[contenteditable]')&&tools.getClientRects().length&&!document.querySelector('dialog[open]')){
+      e.preventDefault();$('deskLookup').click();
+    }
+  });
+  function refresh(){
+    $('deskSale').hidden=!isAdminUser();
+    box.hidden=!isAdminUser();
+    if(!main.getClientRects().length||bookingsLoadState==='loading'){dialog.close();hits.replaceChildren();input.value=''}
+    if(!main.getClientRects().length)return
+    if(box.hidden)return
+    const day=bookingDateToday();
+    $('deskDate').textContent=day.replaceAll('-','.')+' · Улаанбаатар';
+    const stats=$('deskStats'),queue=$('deskQueue'),devices=$('deskDevices'),expiry=$('deskExpiry');
+    for(const el of [stats,queue,devices,expiry])el.replaceChildren();
+    const ready=bookingsLoadState==='ready';
+    $('deskMore').hidden=!ready;
+    if(!ready){action(stats,'Цагийн хуваарь',bookingsLoadState==='error'?'Дахин шалгах →':'Уншиж байна…',()=>showStage('all'));return}
+    for(const [stage,label] of Object.entries({all:'Нийт захиалга',waiting:'Ирэх',service:'Үйлчилгээ',payment:'Төлбөр шалгах',done:'Дууссан'})){
+      const count=document.querySelector('#todayStages [data-stage="'+stage+'"] span')?.textContent||'—';
+      action(stats,count,label,()=>showStage(stage)).dataset.kind=stage;
+    }
+    if(cache.deskSalesReady){
+      const net=cache.sales.filter(r=>r.sale_date===day&&!r.archived_at&&isReportableSale(r))
+        .reduce((n,r)=>n+Number(r.cash||0)+Number(r.golomt||0)+Number(r.khan||0)-Number(r.refund||0),0);
+      queue.append(node('h3','Өнөөдрийн цэвэр орлого · Бэлэн + Хаан + Голомт − буцаалт'));
+      queue.append(node('strong',money(net)));
+    }
+    const slots=cache.bookings.filter(b=>b.booked_date===day&&b.status!=='cancelled');
+    const next=slots.filter(b=>['pending','confirmed'].includes(b.status)&&!b.arrived_at).sort((a,b)=>String(a.starts_at).localeCompare(String(b.starts_at)));
+    if(next.length)queue.append(node('h3','Ирэх үйлчилгээ · цагийн дарааллаар'));
+    next.slice(0,3).forEach(b=>action(queue,[b.booked_time,b.customer_name].filter(Boolean).join('  ·  '),[cache.services.find(s=>Number(s.id)===Number(b.service_id))?.name||b.service,STATUS_MN[b.status]].filter(Boolean).join(' · '),()=>showStage('waiting',b.ref||b.customer_name)));
+    const counts=new Map();
+    for(const b of slots){
+      const label=cache.services.find(s=>Number(s.id)===bookingCalendar(b))?.name||b.service||'Бусад';
+      counts.set(label,(counts.get(label)||0)+1);
+    }
+    devices.append(node('h3','Өнөөдрийн захиалсан үйлчилгээ'));
+    for(const [label,n] of counts)devices.append(node('span',label+' · '+n));
+    if(!slots.length)devices.append(node('p','Захиалга алга.'));
+    if(cache.deskPackagesReady===false){expiry.append(node('p','Багцын мэдээлэл бүрэн уншигдсангүй.'));return}
+    const soon=contractRows().filter(r=>r.expires_on&&packageStateOf(r)==='active'&&Date.parse(r.expires_on)-Date.parse(day)<=6*86400000).sort((a,b)=>a.expires_on.localeCompare(b.expires_on));
+    expiry.append(node('h3','7 хоногт дуусах багц · '+soon.length));
+    soon.forEach(r=>action(expiry,r.__customer+' · '+r.__label,r.expires_on+' · Үлдэгдэл '+(r.__left??'—'),()=>detail(r)));
+  }
+  new MutationObserver(refresh).observe($('todayList'),{childList:true});
+  new MutationObserver(()=>{dialog.close();refresh()}).observe($('shell'),{attributes:true,attributeFilter:['style']});
+  new MutationObserver(refresh).observe($('meRole'),{childList:true});
+  new MutationObserver(refresh).observe($('cpkBody'),{childList:true});
+  refresh();
 }
