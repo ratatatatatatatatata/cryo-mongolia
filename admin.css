@@ -465,3 +465,58 @@ tr.review td{background:rgba(255,180,80,.05)}
 @media(max-width:640px){.reception-head{align-items:flex-start}.reception-actions{width:100%}.reception-visit .today-visit-actions{width:100%}}
 
 #bkNewForm .field[hidden], .reception-filters[hidden]{display:none}
+
+/* Daily workspace */
+#deskTools,#deskDay,#deskDialog{color:#eff7ff;min-width:0;font-size:14px}
+#deskTools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:26px;align-items:center}
+#deskTools button,#deskDay button,#deskHits button{font:inherit;font-weight:650;color:inherit;border:1px solid #274460;border-radius:12px;background:#0d2136;padding:11px 15px;cursor:pointer;min-height:44px;transition:background .14s,border-color .14s}
+#deskTools button:hover,#deskDay button:hover,#deskHits button:hover{background:#163655;border-color:#59c6ff}
+#deskTools button:focus-visible,#deskDay button:focus-visible,#deskDialog button:focus-visible{outline:3px solid #70dfff;outline-offset:2px}
+#deskTools #deskLookup{flex:1 1 265px;display:flex;align-items:center;text-align:left;gap:10px;background:#081525;color:#b5cde2}
+#deskLookup kbd{margin-left:auto;border:1px solid #365470;border-radius:5px;padding:1px 6px}
+#deskTools #deskBook{background:#70d8ff;color:#031829}
+#deskTools #deskCheck{color:#ffda98}
+#deskDay,#deskDialog{padding:22px;border-radius:20px;background:linear-gradient(125deg,#102941,#081422 65%);border:1px solid #274662;margin-bottom:24px}
+.deskHeading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:16px}
+.deskHeading h2{font-size:18px;letter-spacing:-.02em;margin:0}
+#deskDate,#deskHits p,#deskDevices p{font-size:13px;color:#b6cde1}
+#deskStats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+#deskStats button{text-align:left;display:grid;align-content:start;gap:5px;background:#071525cc}
+#deskStats strong{font-size:28px;font-variant-numeric:tabular-nums}
+#deskStats span,#deskQueue span,#deskExpiry span,#deskHits span{color:#bed2e7;font-size:13px}
+#deskStats [data-kind=payment] strong{color:#ffcf82}
+#deskStats [data-kind=done] strong{color:#72ecd2}
+#deskStats [data-kind=all] strong{color:#80ddff}
+#deskDay h3,#deskHits h3{margin:18px 0 8px;color:#90b4d4;font-weight:650;font-size:13px}
+#deskQueue button,#deskExpiry button,#deskHits button{display:flex;justify-content:space-between;align-items:center;gap:6px 12px;flex-wrap:wrap;width:100%;border:0;border-top:1px solid #223c54;border-radius:0;text-align:left;background:transparent;padding:12px 6px;overflow-wrap:anywhere}
+#deskMore{margin-top:14px;border-top:1px solid #294259}
+#deskMore summary{cursor:pointer;color:#84d9ff;padding-top:14px;font-weight:650}
+#deskDevices span{display:inline-block;padding:7px 12px;border-radius:12px;background:#18334b;margin:0 8px 8px 0}
+#deskDialog{position:fixed;inset:0;margin:auto;width:min(600px,94vw);max-height:84dvh;overflow:auto;box-shadow:0 28px 120px #0009}
+#deskDialog::backdrop{background:#010910ba;backdrop-filter:blur(4px)}
+#deskDialog input{width:100%;font-size:16px}
+#deskHits p{margin:12px 0;overflow-wrap:anywhere}
+#deskHits{max-height:52dvh;overflow:auto}
+#todayDesk,#bkSchedulePanel{scroll-margin-top:85px}
+@media screen and (min-width:1001px){
+ .side{overflow-y:auto;scrollbar-width:thin;scrollbar-color:#294560 transparent;padding:18px 12px}
+ .side button.nav-item{flex:none;padding:10px 12px;font-size:13px}
+ .side .nav-item.on{box-shadow:inset 3px 0 #70d8ff}
+ .side-logo{padding-bottom:14px}
+ .main{padding:24px clamp(20px,3vw,50px) 80px}
+ #deskTools{position:sticky;top:0;z-index:15;background:#040c16f7;padding:10px 0}
+ .kpi-val{font-size:clamp(20px,1.7vw,30px);overflow-wrap:anywhere}
+ .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(max-width:1200px){#deskTools{font-size:13px}#deskTools button{padding:10px}}
+@media(max-width:760px){
+ #deskDay,#deskDialog{padding:15px}
+ #deskStats{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+ #deskStats button:first-child{grid-column:1/-1;display:flex;align-items:center;gap:12px}
+ #deskTools{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:18px}
+ #deskLookup,#deskSale[hidden]+#deskCheck{grid-column:1/-1}
+ #deskTools button{padding:9px 4px}
+ #deskTools #deskLookup{padding:10px}
+ #deskQueue button,#deskExpiry button,#deskHits button{align-items:start;flex-direction:column}
+}
+@media print{#deskTools,#deskDay,#deskDialog{display:none!important}}
