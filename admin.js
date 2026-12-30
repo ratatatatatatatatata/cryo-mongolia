@@ -141,6 +141,7 @@ function fmtDate(v) {
 (async function boot() {
   wireNav();
   wireDailyWorkspace();
+  wireAdminTasks();
   wireOverview();
   wireBookingFilters();
   wireReports();
@@ -6713,7 +6714,7 @@ function wireDailyWorkspace() {
     <button id="deskSale" hidden>＋ Борлуулалт</button><button id="deskCheck">Төлбөр шалгах</button>`;
   main.prepend(tools);
   const side=document.querySelector('#shell .side');
-  for(const id of ['Overview','Bookings','Customers','Packages','GiftCards','SportsTeams','Messages','Reports','Ledger','Expenses','Services','Attendance','Staff','Payroll','Inventory','Coverage','Users']){
+  for(const id of ['Overview','Bookings','Customers','Packages','GiftCards','SportsTeams','Messages','Reports','Ledger','Expenses','Coverage','Services','Attendance','Staff','Payroll','Inventory','Users']){
     const button=$('nav'+id);
     if(button)side.insertBefore(button,side.querySelector('.side-foot'));
   }
@@ -6873,4 +6874,71 @@ function wireDailyWorkspace() {
   new MutationObserver(refresh).observe($('meRole'),{childList:true});
   new MutationObserver(refresh).observe($('cpkBody'),{childList:true});
   refresh();
+}
+
+function wireAdminTasks(){
+ const panel=document.querySelector('[data-panel="coverage"]');
+ if(!panel||$('xlHome'))return;
+ $('navCoverage').lastChild.textContent=' Excel • Оруулах, татах';
+ $('navBookings').lastChild.textContent=' Хүлээн авах, цаг';
+ const history=document.createElement('details');
+ history.className='panel';
+ const heading=document.createElement('summary');
+ heading.textContent='Өмнөх Excel шилжилтийн тайлан';
+ heading.style.cursor='pointer';history.append(heading,...panel.children);
+ const home=document.createElement('div');
+ home.id='xlHome';
+ panel.append(home,history);
+ const bar=document.createElement('div');
+ bar.id='cryoTasks';
+ bar.setAttribute('aria-label','Хүлээн авахын түргэн үйлдэл');
+ bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px';
+ $('todayDesk').before(bar);
+ const shortcuts=[['bkSchedulePanel','Цагийн хуваарь'],['todayMoney','Авлага, төлөлт'],['todayOps','Ээлжийн ажил'],['todayClose','Өдөр хаахын өмнөх дүн']];
+ for(const [id,label] of shortcuts){
+  const section=$(id);if(!section)continue;
+  const button=document.createElement('button');button.className='btn-sm ghost';button.type='button';button.textContent=label;
+  section.style.scrollMarginTop='125px';
+  const refresh=()=>{button.hidden=section.hidden||section.style.display==='none'||(id==='todayClose'&&!isAdminUser());button.style.display=button.hidden?'none':''};
+  new MutationObserver(refresh).observe(section,{attributes:true,attributeFilter:['hidden','style']});
+  new MutationObserver(refresh).observe($('meRole'),{childList:true});
+  refresh();
+  button.onclick=()=>{if(button.hidden||section.hidden)return;if(section.tagName==='DETAILS')section.open=true;section.scrollIntoView({block:'start'});section.querySelector('summary')?.focus({preventScroll:true})};
+  bar.append(button);
+ }
+ const jump=document.createElement('button');
+ jump.type='button';jump.className='btn-sm ghost';jump.textContent='Excel ↗';
+ const itemFor={customers:'customers',bookings:'bookings',reports:'sales',ledger:'sales',expenses:'expenses',messages:'contact_messages',packages:'customer_package_contracts',staff:'staff',attendance:'attendance',payroll:'payroll',inventory:'inventory_items',services:'services',sportsTeams:'sports_teams',giftCards:'gift_cards'};
+ const tools=$('deskTools');tools.append(jump);
+ let session=0;
+ function reset(){
+  session++;home.replaceChildren();
+  jump.hidden=!isAdminUser();jump.style.display=jump.hidden?'none':'';
+ }
+ new MutationObserver(reset).observe($('meRole'),{childList:true});
+ new MutationObserver(()=>{if($('shell').style.display==='none')reset()}).observe($('shell'),{attributes:true,attributeFilter:['style']});
+ reset();
+ let wanted='';
+ jump.onclick=()=>{
+  if(!isAdminUser())return;
+  wanted=itemFor[document.querySelector('.view.on')?.dataset.panel]||'';
+  $('navCoverage').click();
+ };
+ $('navCoverage').addEventListener('click',async()=>{
+  if(!isAdminUser())return;
+  window.scrollTo(0,0);
+  const token=session;
+  const pick=wanted;wanted='';
+  try{
+   const {mountExcel}=await import('./admin-excel.js');
+   if(token!==session||!isAdminUser())return;
+   if(!$('xlHub')){
+    const host=document.createElement('div');host.id='xlHub';home.replaceChildren(host);
+    mountExcel({host,getUser:()=>me,db:()=>sb,today:bookingDateToday,reload:loadAll});
+   }
+   if(pick&&$('xlSelect')&&!$('xlSelect').disabled){
+    $('xlSelect').value=pick;$('xlSelect').dispatchEvent(new Event('change'));
+   }
+  }catch{if(token===session)home.textContent='Excel хэсгийг нээж чадсангүй. Цэсийг дахин дарна уу.'}
+ });
 }
