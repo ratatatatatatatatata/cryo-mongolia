@@ -47,6 +47,7 @@ const publicFiles = [
   "sports-teams.js",
   "gift-cards.js",
   "excel-export.js",
+  "admin-excel.js",
   "cabin.html",
   "hub.html",
   "ledpro.html",
