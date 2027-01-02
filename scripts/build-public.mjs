@@ -1,4 +1,5 @@
 import { buildSkinbolic } from './build-skinbolic.mjs';
+import { buildDemo } from './build-demo.mjs';
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,6 +42,7 @@ const publicFiles = [
   "name-search.js",
   "staff-assistant.js",
   "customer-picker.js",
+  "day-sheet.js",
   "booking-time.js",
   "booking-groups.js",
   "booking-packages.js",
@@ -74,6 +76,8 @@ fs.cpSync(path.join(root, "photos"), path.join(output, "photos"), {
 });
 
 await buildSkinbolic(output);
+// A practice copy of the admin page with invented data; never part of production.
+if (process.env.VERCEL_ENV === "preview" || process.env.CRYO_DEMO === "1") buildDemo(root, output);
 
 const forbidden = ["supabase", "scripts", ".git", ".github", ".private-backup", "node_modules"];
 for (const relativePath of forbidden) {

@@ -91,6 +91,7 @@
       <select class="ctl sm" id="sharedStaffSelect" aria-label="Ажилтны нэр сонгох" style="width:100%;"></select>
     </div>
 
+    <button class="nav-item" data-view="day" id="navDay"><span class="ic">✎</span> Өдрийн бүртгэл</button>
     <button class="nav-item on" data-view="overview" id="navOverview"><span class="ic">◈</span> Хяналтын самбар</button>
     <button class="nav-item" data-view="coverage" id="navCoverage"><span class="ic">✓</span> Excel шилжилт</button>
     <button class="nav-item" data-view="customers" id="navCustomers"><span class="ic">♙</span> Үйлчлүүлэгчид</button>
@@ -119,6 +120,9 @@
   </aside>
 
   <main class="main">
+
+    <!-- ── DAY SHEET: one visit, one row (day-sheet.js) ── -->
+    <section class="view" data-panel="day" id="daySheetPanel"></section>
 
     <!-- ── OVERVIEW ── -->
     <section class="view on" data-panel="overview">
