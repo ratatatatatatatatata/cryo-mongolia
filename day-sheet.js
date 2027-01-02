@@ -453,7 +453,11 @@ export function mountDaySheet(host, ctx) {
     return old.data;
   }
   async function insertOnce(table, rows) {
-    const result = await ctx.db().from(table).insert(rows).select();
+    let result = await ctx.db().from(table).insert(rows).select();
+    // An older database without the list-price column still takes the row; the discount stays readable in `services`.
+    if (result.error?.code === "PGRST204" && /quoted_price/.test(result.error.message)) {
+      result = await ctx.db().from(table).insert(rows.map(({ quoted_price, ...row }) => row)).select();
+    }
     if (!result.error) return result.data || [];
     if (result.error.code !== "23505") throw result.error;
     const again = await ctx.db().from(table).select("*").in("source_key", rows.map((r) => r.source_key));

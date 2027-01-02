@@ -83,6 +83,10 @@ name("Тест Гурав"); tap("ledpro"); pay("cash"); failNext = { message: "
 const firstKey = calls.pop().rows[0].source_key; assert.match($("#dsStatus").textContent, /network/); assert.equal($("#dsName").value, "Тест Гурав", "nothing typed is lost");
 failNext = { code: "23505", message: "duplicate" }; await save(); assert.equal(calls.pop().rows[0].source_key, firstKey);
 
+// 2b. a database without the list-price column still takes the row
+name("Тест Зургаа"); tap("ledpro"); pay("cash"); failNext = { code: "PGRST204", message: "Could not find the 'quoted_price' column" }; await save();
+assert.match($("#dsStatus").textContent, /хадгалагдлаа/); assert.equal("quoted_price" in calls.pop().rows[0], false); calls.length = 0;
+
 // 3. typing a booked person's name offers the booking; a booked line plus a walk-in line, split payment
 name("Тест Хоёр"); assert.equal($("#dsHint").hidden, false); $("#dsHint button").click(); assert.equal(document.querySelectorAll(".ds-line").length, 1);
 off(0, "50"); tap("ledpro"); pay("split");
