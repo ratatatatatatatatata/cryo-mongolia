@@ -41,6 +41,7 @@ const publicFiles = [
   "name-search.js",
   "staff-assistant.js",
   "customer-picker.js",
+  "day-sheet.js",
   "booking-time.js",
   "booking-groups.js",
   "booking-packages.js",

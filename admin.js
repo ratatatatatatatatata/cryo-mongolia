@@ -10,6 +10,7 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import { customerPicker } from "./customer-picker.js";
 import { matchesName, nameKey } from "./name-search.js";
 import "./booking-time.js";
+import { mountDaySheet } from "./day-sheet.js";
 import { parseCommand, freeTimes, describeDay, findNamed, findCustomers, sameName, similarCustomers, similarNames, HELP_GROUPS, METHOD_LABEL } from "./staff-assistant.js";
 
 const CFG = window.CRYO_SUPABASE || {};
@@ -59,6 +60,7 @@ const ADMIN_ONLY_NAV = [
 ];
 
 let sb = null;
+let daySheet = null; // «Өдрийн бүртгэл», mounted in boot()
 let me = null; // { id, email, full_name, role }
 let cache = {
   bookings: [], messages: [], services: [], packages: [], users: [], months: [],
@@ -90,6 +92,7 @@ window.addEventListener("cryo:sale-saved", ({ detail: sale }) => {
   renderReports();
   renderLedger();
   renderTodayDesk();
+  daySheet?.render();
 });
 
 /* ── tiny DOM helpers ─────────────────────────────────────────── */
@@ -160,6 +163,23 @@ function fmtDate(v) {
   wireContracts();
   wirePayroll();
   wireAssistant();
+  daySheet = mountDaySheet($("daySheetPanel"), {
+    cache, db: () => sb, fetchAll, today: bookingDateToday, isAdmin: isAdminUser, employee: bookingEmployee,
+    customers: () => previousCustomers(cache.customers, cache.bookings, cache.sales),
+    reportable: isReportableSale,
+    hasClaim: (id) => todayClaims.has(Number(id)),
+    openPackageBooking: openPackageCompletion,
+    isPendingDelete: (id) => Boolean(pendingDeletionFor(id)),
+    remove: (sale) => (isAdminUser() ? archiveSale(sale) : requestSaleDeletion(sale)),
+    onPaid(data) { applyCheckoutResult({ bookings: [], ...data }); if (data.bookings) { renderBookings(); renderOverview(); } },
+    onPackage(rows) {
+      const ids = new Set(rows.map((r) => Number(r.id)));
+      cache.redemptions = [...cache.redemptions.filter((r) => !ids.has(Number(r.id))), ...rows];
+      renderContracts();
+      window.dispatchEvent(new CustomEvent("cryo:package-redemptions-changed"));
+    },
+    onGift: () => window.dispatchEvent(new CustomEvent("cryo:gift-cards-changed")),
+  });
 
   /* the login screen always renders; it just explains itself when the
      project has no anon key yet, instead of vanishing behind a setup page */
@@ -259,14 +279,33 @@ async function route() {
   else $("navReports").parentElement.insertBefore($("navReports"), $("navLedger"));
 
   if (!isAdmin) {
-    switchView("bookings");
+    switchView("day");
   }
+  tidyStaffNav(!isAdmin);
 
   bookingsLoadState = "loading";
   renderTodayDesk();
   await loadAll();
   setupBookingRealtime();
   setupAttendanceRealtime();
+}
+
+// Staff work from a handful of pages; the rest stay one tap away under «Бусад».
+const STAFF_MORE_NAV = ["navReports", "navMessages", "navSportsTeams"];
+function tidyStaffNav(on) {
+  const foot = document.querySelector("#shell .side-foot");
+  let more = $("navMore");
+  if (!more) {
+    more = document.createElement("details");
+    more.id = "navMore";
+    const title = document.createElement("summary");
+    title.className = "nav-item";
+    title.textContent = "Бусад";
+    more.append(title);
+  }
+  if (!on) { STAFF_MORE_NAV.forEach((id) => { if (more.contains($(id))) foot.before($(id)); }); more.remove(); return; }
+  foot.before(more);
+  STAFF_MORE_NAV.forEach((id) => { if ($(id)) more.append($(id)); });
 }
 
 let adminBookingChannel = null;
@@ -392,6 +431,7 @@ function wireNav() {
       });
       syncSharedStaffPickerVisibility(v);
       if(v==="reports")void loadTodayMoneyReport();
+      if(v==="day")void daySheet?.refresh();
     });
   });
 }
@@ -515,6 +555,7 @@ async function loadAll() {
   renderStaff();
   renderAttendance();
   renderInventory();
+  daySheet?.render();
 }
 
 function setupSharedStaffPicker() {
@@ -522,7 +563,7 @@ function setupSharedStaffPicker() {
   const select = $("sharedStaffSelect");
   if (!wrap || !select) return;
   const activeView = document.querySelector(".view.on")?.dataset.panel || "reports";
-  show(wrap, isSharedStaffAccount() && activeView !== "attendance");
+  show(wrap, isSharedStaffAccount() && activeView !== "attendance" && activeView !== "day");
   if (!isSharedStaffAccount()) return;
 
   const activeStaff = cache.staff.filter((staff) => staff.active);
@@ -547,7 +588,7 @@ function setupSharedStaffPicker() {
 }
 
 function syncSharedStaffPickerVisibility(view) {
-  show($("sharedStaffPicker"), isSharedStaffAccount() && view !== "attendance");
+  show($("sharedStaffPicker"), isSharedStaffAccount() && view !== "attendance" && view !== "day");
 }
 
 function setSharedStaffSelection(value) {
@@ -1560,6 +1601,7 @@ async function refreshPackageRedemptions(bookingIds) {
 
 function renderBookings() {
   renderTodayDesk();
+  daySheet?.render();
   const body = $("bkBody");
   body.innerHTML = "";
   syncBookingDeviceFilter();
@@ -3576,7 +3618,7 @@ function openLedForm(row) {
   ['f_invoice','f_refund'].forEach(id => $(id).disabled = false);
   ledEditing = row;
   $("ledFormTitle").textContent = row ? "Борлуулалт засах" : "Шинэ борлуулалт";
-  $("f_date").value = row ? row.sale_date : new Date().toISOString().slice(0, 10);
+  $("f_date").value = row ? row.sale_date : bookingDateToday();
   $("f_name").value = row ? row.customer_name || "" : "";
   $("f_phone").value = row?.phone || "";
   $("f_svc").value = row ? row.services || "" : "";
@@ -3739,7 +3781,8 @@ function setBookingCheckoutMode(on, usage = null) {
       const chip = document.createElement('span'); chip.className = 'chip-btn on'; chip.textContent = part; summary.appendChild(chip);
     }
   }
-  ['f_refund','f_internal_amount'].forEach(id => { $(id).closest('.field').hidden = on; });
+  // pay_bookings() stores 0 for «Ажилтны дүн», so do not ask for it here; «Өдрийн бүртгэл» fills it in.
+  ['f_refund','f_internal_amount','f_staffamt'].forEach(id => { $(id).closest('.field').hidden = on; });
   $("f_internal").closest('label').hidden = on;
   $("f_svc").readOnly = on; $("f_name").readOnly = on; $("f_phone").readOnly = on;
 }
@@ -4557,7 +4600,7 @@ async function saveLedger() {
         else window.dispatchEvent(new CustomEvent('cryo:gift-cards-changed'));
       }
       paymentBooking=null;paymentRows=[];ledEditing=null;setBookingCheckoutMode(false);$("ledForm").style.display='none';
-      renderBookings();renderReports();refreshCustomers();switchView('reports');
+      renderBookings();renderReports();refreshCustomers();switchView(isAdminUser()?'reports':'bookings');
     } catch(error) { alert('Төлбөр хадгалж чадсангүй: '+error.message); }
     finally { btn.disabled=false; }
     return;

@@ -14,7 +14,7 @@ vm.runInContext(src.slice(src.indexOf('async function saveLedger()'),src.indexOf
  el('f_cash').value=50000;el('ledSave').disabled=true;
  await vm.runInContext('saveLedger()',context);assert.equal(calls,0);
  el('ledSave').disabled=false;
- await vm.runInContext('saveLedger()',context);assert.equal(calls,1);assert.equal(saved.id,2);assert.equal(view,'reports');assert.equal(el('ledForm').style.display,'none');
+ await vm.runInContext('saveLedger()',context);assert.equal(calls,1);assert.equal(saved.id,2);assert.equal(view,'bookings');assert.equal(el('ledForm').style.display,'none');
  const report=html.slice(html.indexOf('data-panel="reports"'),html.indexOf('data-panel="ledger"'));
  assert(!report.includes('id="repPackageSales"'));assert(html.slice(html.indexOf('data-panel="packages"')).includes('id="repPackageSales"'));
  assert(html.includes('<th>Төлөв</th><th>Төлөлт</th>'));assert(html.includes('id="bookingPaymentHost"'));
