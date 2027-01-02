@@ -573,8 +573,10 @@ tr.review td{background:rgba(255,180,80,.05)}
 @media(max-width:760px){
   .ds-who{grid-template-columns:1fr}
   .ds-line{grid-template-columns:36px 1fr 110px}
-  .ds-line select{grid-column:2/4;grid-row:2}
-  .ds-end{grid-template-columns:1fr 1fr}
-  .ds-end #dsNote{grid-column:1/-1}
+  .ds-line .ctl:not(.num){grid-column:2/4;grid-row:2}
+  .ds-line .num{grid-column:3;grid-row:1}
+  .ds-end{grid-template-columns:1fr auto}
+  .ds-end #dsNote,.ds-end #dsSave{grid-column:1 / span 2}
   .ds-device{flex:1 1 30%}
 }
+#daySheetPanel{padding-bottom:110px} /* the two floating buttons (Туслах, Гарын авлага) must not sit on the last row */

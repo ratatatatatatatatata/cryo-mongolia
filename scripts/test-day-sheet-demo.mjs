@@ -49,6 +49,24 @@ $("#dsName").value = "Сараа"; $("#dsPhone").value = "99000003"; $('.ds-devi
 const pack = $(".ds-line select"); assert.ok([...pack.options].some((o) => /7 үлдсэн/.test(o.text))); pack.value = "pkg:1"; pack.dispatchEvent(new Event("change"));
 $("#dsForm").dispatchEvent(new Event("submit", { cancelable: true })); await new Promise((r) => setTimeout(r, 60));
 assert.equal(rows(), 6); assert.ok($(".ds-pack"));
+// three devices, a discount, two banks
+const wait = () => new Promise((r) => setTimeout(r, 60));
+const submit = async () => { $("#dsForm").dispatchEvent(new Event("submit", { cancelable: true })); await wait(); };
+const row = (name) => [...document.querySelectorAll("#dsBody tr")].find((tr) => tr.textContent.includes(name));
+$("#dsName").value = "Гурван Төхөөрөмж";
+for (const slug of ["cryocabin", "oxypro", "ledpro"]) $(`.ds-device[data-slug="${slug}"]`).click();
+const half = document.querySelectorAll(".ds-line select")[1]; half.value = "50"; half.dispatchEvent(new Event("change"));
+$('[data-pay="split"]').click();
+for (const [bank, sum] of [["golomt", "150000"], ["cash", "50000"]]) { const i = $(`[data-split="${bank}"]`); i.value = sum; i.dispatchEvent(new Event("input")); }
+await submit();
+assert.match(row("Гурван Төхөөрөмж").textContent, /150,000.*50,000/); assert.equal(rows(), 7);
+// correct it: all of it came by Khan; the row changes in place and so does the day's total
+const received = () => $("#dsFoot").textContent.match(/Орсон мөнгө ₮([\d,]+)/)[1];
+const before = received();
+row("Гурван Төхөөрөмж").querySelector("button").click(); $('[data-pay="khan"]').click(); await submit();
+assert.match(row("Гурван Төхөөрөмж").textContent, /200,000/); assert.equal(rows(), 7); assert.equal(received(), before);
+// Golomt 140,000 + 180,000 (booked), Khan 120,000 + 30,000 + 200,000
+assert.equal(before, "670,000");
 assert.deepEqual(errors.map(String), []);
 console.log("PASS demo: real admin.js boots, staff land on the day sheet, walk-in, booking and package saved");
 process.exit(0);

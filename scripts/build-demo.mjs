@@ -16,6 +16,6 @@ export function buildDemo(root, output) {
   const html = fs.readFileSync(path.join(root, "admin.html"), "utf8")
     .replace(/<head>/i, '<head>\n<base href="/demo/">\n<meta name="robots" content="noindex">')
     .replace(/(src|href)="photos\//g, '$1="/photos/')
-    .replace(/<body([^>]*)>/i, '<body$1>\n<div style="position:fixed;right:12px;bottom:12px;z-index:999;padding:8px 14px;border-radius:10px;background:#ffd65c;color:#1b1500;font:700 13px Manrope,sans-serif">Туршилтын хувилбар · бүх нэр, дүн зохиомол</div>');
+    .replace(/<body([^>]*)>/i, '<body$1>\n<div style="position:fixed;left:12px;bottom:12px;z-index:999;padding:8px 14px;border-radius:10px;background:#ffd65c;color:#1b1500;font:700 13px Manrope,sans-serif">Туршилтын хувилбар · бүх нэр, дүн зохиомол</div>');
   fs.writeFileSync(path.join(target, "index.html"), html);
 }
