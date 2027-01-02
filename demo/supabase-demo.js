@@ -4,7 +4,7 @@
 const TODAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ulaanbaatar" }).format(new Date());
 const at = (time) => new Date(`${TODAY}T${time}:00+08:00`).toISOString();
 const service = (id, slug, name, price, parent_id = null) => ({ id, slug, name, price, parent_id, active: true, archived_at: null, category: "recovery", duration_min: 30, sort: id, description: "" });
-const staff = ["Ажилтан А", "Ажилтан Б", "Ажилтан В"].map((name, i) => ({ id: i + 1, name, active: true, sort: i, role: "therapist", position: "Бариач" }));
+const staff = ["Ажилтан А", "Ажилтан Б", "Ажилтан В"].map((name, i) => ({ id: i + 1, name, active: true, sort: i, role: "therapist", position: "Бариач", user_id: i ? null : "demo" }));
 const booking = (id, customer_name, phone, service_id, time, extra = {}) => ({ id, ref: "DEMO-" + id, customer_name, phone, service_id, service: tables.services.find((s) => s.id === service_id).name, booked_date: TODAY, booked_time: time, starts_at: at(time), ends_at: at(time), status: "confirmed", payment_status: "pending", booking_kind: "standard", amount: 0, deposit: 0, created_at: at("08:00"), ...extra });
 const sale = (id, customer_name, services, extra) => ({ id, sale_date: TODAY, customer_name, services, source: "manual", cash: 0, khan: 0, golomt: 0, invoice: 0, barter: 0, gift_card: 0, internal_amount: 0, refund: 0, therapist_amount: 0, archived_at: null, is_internal: false, created_at: at("09:00"), ...extra });
 

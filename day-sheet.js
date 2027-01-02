@@ -149,7 +149,7 @@ export function mountDaySheet(host, ctx) {
       <p id="dsStatus" class="ds-status" role="status" aria-live="polite"></p>
     </form>
     <div class="panel ds-list"><div class="tbl-wrap"><table class="tbl ds-table">
-      <thead><tr><th>№</th><th>Нэр</th>${DEVICES.map((d) => `<th>${d[3]}</th>`).join("")}<th>Бариа, гоо сайхан</th><th>Ажилтан</th>${PAYS.map((p) => `<th>${p[1]}</th>`).join("")}<th>Тэмдэглэл</th><th></th></tr></thead>
+      <thead id="dsHead"></thead>
       <tbody id="dsBody"></tbody><tfoot id="dsFoot"></tfoot></table></div>
       <p class="page-sub" id="dsPeople"></p></div>`;
   const $ = (id) => host.querySelector("#" + id);
@@ -233,6 +233,12 @@ export function mountDaySheet(host, ctx) {
     $("dsMode").textContent = !edit ? "" : fixed
       ? `Засаж байна · ${money(due)} · ${edit.gift ? "ажилтан, тэмдэглэлийг" : "төлбөрийн хэлбэр, ажилтан, тэмдэглэлийг"} солино. Дүн, үйлчилгээ хэвээр үлдэнэ.`
       : "Засаж байна. Хадгалахад энэ мөр өөрчлөгдөнө, шинэ мөр нэмэгдэхгүй.";
+    if (edit?.sales.length === 1) { // deleting sits behind «Засах», out of reach of a slip on the list
+      const sale = edit.sales[0], pending = ctx.isPendingDelete(sale.id);
+      const b = button(pending ? "Устгах хүсэлт илгээсэн" : "Энэ мөрийг устгах", "btn-sm ghost", async () => { await ctx.remove(sale); reset(); render(); });
+      b.disabled = pending;
+      $("dsMode").append(b);
+    }
     $("dsName").readOnly = $("dsPhone").readOnly = Boolean(row.booked || fixed);
     $("dsPick").hidden = Boolean(fixed);
     drawPick();
@@ -534,35 +540,39 @@ export function mountDaySheet(host, ctx) {
     return [...rows.values()];
   }
   function drawList() {
-    const body = $("dsBody"), all = cache.services, list = visits();
+    const body = $("dsBody"), all = cache.services, list = visits(), t = dayTotals(daySales(), dayUses(), all);
+    // The three everyday banks always have a column; the rest appear on the days they are used.
+    const pays = PAYS.filter(([key], i) => i < 3 || t.pays[key]);
+    const head = el("tr");
+    ["№", "Нэр", ...DEVICES.map((d) => d[3]), "Бариа, хөнгөлөлт", "Ажилтан", ...pays.map((p) => p[1]), "Тэмдэглэл", ""].forEach((h) => head.append(el("th", h)));
+    $("dsHead").replaceChildren(head);
     body.replaceChildren();
     list.forEach((v, i) => {
-      const t = dayTotals(v.sales, v.uses, all), first = v.sales[0], contract = v.uses.length ? cache.contracts.find((c) => Number(c.id) === Number(v.uses[0].contract_id)) : null;
-      const tr = el("tr", "", v.uses.length ? "ds-pack" : t.pays.internal_amount ? "ds-internal" : t.pays.barter ? "ds-barter" : t.pays.invoice ? "ds-invoice" : "");
+      const own = dayTotals(v.sales, v.uses, all), first = v.sales[0], contract = v.uses.length ? cache.contracts.find((c) => Number(c.id) === Number(v.uses[0].contract_id)) : null;
+      const tr = el("tr", "", v.uses.length ? "ds-pack" : own.pays.internal_amount ? "ds-internal" : own.pays.barter ? "ds-barter" : own.pays.invoice ? "ds-invoice" : "");
       tr.append(el("td", String(i + 1)), el("td", first ? first.customer_name || "Нэргүй" : contract?.customer_label || "—", "t-strong"));
-      for (const [slug] of DEVICES) tr.append(el("td", t.devices[slug] ? String(t.devices[slug]) : "", "ds-n"));
+      for (const [slug] of DEVICES) tr.append(el("td", own.devices[slug] ? String(own.devices[slug]) : "", "ds-n"));
       const other = v.uses.length
         ? v.uses.filter((u) => !deviceOf(all.find((s) => Number(s.id) === Number(u.service_id))?.slug)).map((u) => u.service_label)
         : v.sales.flatMap((s) => String(s.services || "").split(";")).map((p) => p.trim()).filter((p) => p && (!all.some((s) => deviceOf(s.slug) && p.startsWith(s.name)) || /[−=]/.test(p)));
       tr.append(el("td", other.join("; "), "ds-other"));
       const worker = first ? first.therapist : cache.staff.find((s) => Number(s.id) === Number(v.uses[0].staff_id))?.name;
       tr.append(el("td", worker || ""));
-      for (const [key] of PAYS) tr.append(el("td", t.pays[key] ? t.pays[key].toLocaleString("en-US") : "", "ds-m"));
+      for (const [key] of pays) tr.append(el("td", own.pays[key] ? own.pays[key].toLocaleString("en-US") : "", "ds-m"));
       tr.append(el("td", v.uses.length ? `Багц · ${contract?.package_label || ""}` : first.note || "", "ds-other"));
       const act = el("td", "", "ds-act");
       if (v.sales.length && canWrite() && !v.sales.some((s) => s.package_contract_id)) {
         act.append(button("Засах", "btn-sm ghost", () => openSaved(v.sales)));
-        if (v.sales.length === 1) act.append(button(ctx.isPendingDelete(first.id) ? "Хүсэлт илгээсэн" : "Устгах", "btn-sm ghost", async () => { await ctx.remove(first); render(); }));
       }
       tr.append(act);
       body.append(tr);
     });
-    if (!list.length) { const tr = el("tr"), td = el("td", "Өнөөдрийн бүртгэл хоосон байна. Дээр нэрийг нь бичээд эхэлнэ үү."); td.colSpan = 6 + DEVICES.length + PAYS.length; tr.append(td); body.append(tr); }
-    const t = dayTotals(daySales(), dayUses(), all), foot = el("tr");
+    if (!list.length) { const tr = el("tr"), td = el("td", "Өнөөдрийн бүртгэл хоосон байна. Дээр нэрийг нь бичээд эхэлнэ үү."); td.colSpan = 6 + DEVICES.length + pays.length; tr.append(td); body.append(tr); }
+    const foot = el("tr");
     foot.append(el("td"), el("td", `Нийт ${list.length}`));
     for (const [slug] of DEVICES) foot.append(el("td", String(t.devices[slug] || ""), "ds-n"));
     foot.append(el("td"), el("td"));
-    for (const [key] of PAYS) foot.append(el("td", t.pays[key] ? t.pays[key].toLocaleString("en-US") : "", "ds-m"));
+    for (const [key] of pays) foot.append(el("td", t.pays[key] ? t.pays[key].toLocaleString("en-US") : "", "ds-m"));
     const net = el("td", `Орсон мөнгө ${money(t.received)}`, "ds-net"); net.colSpan = 2;
     foot.append(net);
     $("dsFoot").replaceChildren(foot);
@@ -599,6 +609,10 @@ export function mountDaySheet(host, ctx) {
 
   customerPicker($("dsName"), () => ctx.customers(), (c) => { if (c) $("dsPhone").value = c.phone || ""; if (row) draw(); });
   $("dsName").placeholder = "Нэр бичих";
+  // With nothing typed yet the whole customer list would cover the device buttons.
+  const hideWhenEmpty = () => { if (!$("dsName").value.trim()) host.querySelector(".ds-name .customer-suggestions").hidden = true; };
+  $("dsName").addEventListener("focus", hideWhenEmpty);
+  $("dsName").addEventListener("input", () => { hideWhenEmpty(); drawLines(); drawHint(); });
   $("dsPhone").oninput = () => drawLines();
   $("dsDate").onchange = () => { reset(); render(); void refresh(); };
   $("dsClear").onclick = () => { reset(); $("dsName").focus(); };
